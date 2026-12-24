@@ -7,9 +7,6 @@ on:
 permissions:
   contents: read
 
-env:
-  CHANNEL: prod
-
 jobs:
   build-android:
     runs-on: ubuntu-latest
