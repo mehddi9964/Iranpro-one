@@ -59,17 +59,19 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses || true
 
-      - name: Get Dart dependencies
-        run: flutter pub get
-
-      - name: Download Hiddify Core Android libraries
-        run: make android-libs
+      - name: Prepare Android project
+        env:
+          CHANNEL: prod
+        run: make android-prepare
 
       - name: Build IranPro One APK
         run: flutter build apk --release --target lib/main_prod.dart
 
       - name: Verify APK
-        run: test -s build/app/outputs/flutter-apk/app-release.apk
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
