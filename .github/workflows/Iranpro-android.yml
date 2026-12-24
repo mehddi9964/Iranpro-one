@@ -1,3 +1,4 @@
+
 name: Build IranPro One Android APK
 
 on:
@@ -52,6 +53,9 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Show Flutter version
+        run: flutter --version
+
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses || true
 
@@ -62,8 +66,6 @@ jobs:
         run: make android-libs
 
       - name: Build IranPro One APK
-        env:
-          CHANNEL: prod
         run: flutter build apk --release --target lib/main_prod.dart
 
       - name: Verify APK
