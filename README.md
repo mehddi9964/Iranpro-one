@@ -1,4 +1,4 @@
-# IranPro One — Android beta 1.0.0-beta.3
+# IranPro One — Android beta 1.0.0-beta.4
 
 نسخه مستقل Native Android بر مبنای طراحی اولیه خود IranPro One (سرمه‌ای و سبز نعنایی).
 این نسخه از سورس Hiddify UI استفاده نمی‌کند. هسته sing-box/libbox 1.14.11 از انتشار جامعه کاربری با SHA-256 ثابت دریافت شده است و سورس دقیق هسته و دستور ساخت آن در third_party موجود است. مجوز GPL-3.0-or-later.
@@ -33,3 +33,9 @@ third_party/NOTICE.txt شناسه و هش بسته دقیق را دارد. با�
 - در صفحه خرید، پیام استعلام پلن و ارسال اختیاری رسید از طریق اشتراک‌گذاری اندروید انجام می‌شود. هیچ اطلاعات بانکی از پیش تعیین نشده است. ارسال به پشتیبان باید به‌صورت دستی انجام شود.
 - امضای تحویلی با نسخه یونیورسال قبلی بررسی شده است. کلید امضا در بسته سورس قرار ندارد. نسخه کامپایل شده از سورس با کلید متفاوت نمی‌تواند مستقیماً جایگزین فایل امضاشده قبلی شود.
 - Gradle شناسه را از applicationId در app/build.gradle می‌گیرد. APK تحویلی مستقیماً با aapt2 و javac و D8 و apksig ساخته شده است.
+
+## Beta 4
+Universal APK with adaptive layouts, portrait and landscape, and larger touch targets.
+Run gradle :app:testDebugUnitTest for Android 34 Robolectric tests. Then run python3 tests/loop.py /path/to/sing-box with sing-box 1.14.11 on Linux.
+The local test uses an isolated SOCKS inbound and the application-generated Shadowsocks outbound. It does not exercise Android VPN permissions, TUN, public DNS or a customer server.
+Debug certificates can differ between CI builds.

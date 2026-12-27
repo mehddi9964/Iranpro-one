@@ -113,8 +113,8 @@ public final class MainActivity extends Activity {
   if(supportField!=null){draft=supportField.getText().toString();supportField=null;}
   timer=signal=mode=orbLabel=caption=null;
   LinearLayout root=col();root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.setBackgroundColor(NAVY);setContentView(root);
-  ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.setFillViewport(true);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-  content=col();sc.addView(content);int edge=dp(Math.max(0,(width()-540)/2));content.setPadding(edge,0,edge,0);space(content,6);
+  ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.setFillViewport(false);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+  content=col();sc.addView(content,new FrameLayout.LayoutParams(-1,-2));int edge=dp(Math.max(0,(width()-540)/2));content.setPadding(edge,0,edge,0);space(content,6);
   if(tab!=4)bar();
   switch(tab){case 0:home();break;case 1:usage();break;case 2:support();break;case 3:account();break;case 4:welcome();break;case 5:buy();break;case 6:checkout();break;}
   space(content,12);

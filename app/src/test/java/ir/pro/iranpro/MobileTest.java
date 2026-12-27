@@ -40,7 +40,7 @@ public class MobileTest {
     }IranVpnService.state="idle";
    }
   }
-  assertEquals(0,errors);assertEquals("connected",IranVpnService.verifiedState(204));
+  assertEquals(0,errors);System.out.println("PASS 49 screen layouts");assertEquals("connected",IranVpnService.verifiedState(204));
   for(int code:new int[]{-1,200,302,500})assertEquals("tunnel",IranVpnService.verifiedState(code));
  }
  @Test public void profiles()throws Exception{
