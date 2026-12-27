@@ -56,12 +56,13 @@ public final class MainActivity extends Activity {
  }
  void importData(String raw,boolean refresh){
   if(busy||active())return;if(raw.isEmpty()){toast("لینک را وارد کنید");return;}
+  final Profiles.Profile previous=refresh&&selected>=0?profiles.get(selected):null;
   busy=true;ProgressDialog progress=ProgressDialog.show(this,"اشتراک","در حال دریافت و اعتبارسنجی…",true,false);
   worker.execute(()->{try{
     Profiles.Quota fresh=new Profiles.Quota();ArrayList<Profiles.Profile> parsed=Profiles.parseAll(raw,fresh);fresh.updated=System.currentTimeMillis();
     String src=raw.startsWith("https://")&&!raw.contains("\n")?raw:"";
-    ProfileStore.save(this,parsed,src,-1,fresh);
-    ui.post(()->{if(destroyed)return;progress.dismiss();busy=false;profiles=parsed;source=src;quota=fresh;selected=-1;go(0);toast(parsed.size()+" کانفیگ شناسایی شد");});
+    int index=Profiles.restoredIndex(previous,parsed);ProfileStore.save(this,parsed,src,index,fresh);
+    ui.post(()->{if(destroyed)return;progress.dismiss();busy=false;profiles=parsed;source=src;quota=fresh;selected=index;go(0);toast(previous!=null&&index<0?"سرور قبلی تغییر کرده؛ انتخاب خودکار فعال شد":parsed.size()+" کانفیگ شناسایی شد");});
    }catch(Throwable e){ui.post(()->{if(destroyed)return;progress.dismiss();busy=false;toast("هیچ کانفیگ پشتیبانی‌شده‌ای دریافت نشد؛ لینک و اینترنت را بررسی کنید.");});}
   });
  }
@@ -77,7 +78,7 @@ public final class MainActivity extends Activity {
  }
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==70&&result==RESULT_OK&&data!=null&&data.getData()!=null){receipt=data.getData();render();return;}if(request==42){if(result==RESULT_OK)startVPN();else toast("اجازه VPN داده نشد");}}
  private void startVPN(){
-  try{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!getPreferences(0).getBoolean("asked",false)){getPreferences(0).edit().putBoolean("asked",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},2);}IranVpnService.pendingConfig=Profiles.config(profiles,selected);startForegroundService(new Intent(this,IranVpnService.class));toast("در حال راه‌اندازی هسته VPN…");}catch(Exception e){IranVpnService.pendingConfig=null;toast("ساخت تنظیمات اتصال ناموفق بود");}
+  try{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!getPreferences(0).getBoolean("asked",false)){getPreferences(0).edit().putBoolean("asked",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},2);}SharedPreferences pref=getPreferences(0);IranVpnService.pendingConfig=Profiles.config(profiles,selected,pref.getBoolean("lan",false),pref.getBoolean("google",false),pref.getInt("mtu",1400),pref.getInt("minutes",5));startForegroundService(new Intent(this,IranVpnService.class));toast("در حال راه‌اندازی هسته VPN…");}catch(Exception e){IranVpnService.pendingConfig=null;toast("ساخت تنظیمات اتصال ناموفق بود");}
  }
  Profiles.Quota quota=new Profiles.Quota();
  int plan=3; boolean elite=false;
@@ -105,8 +106,8 @@ public final class MainActivity extends Activity {
   left.setContentDescription(tab==0?"خرید اشتراک":"بازگشت");left.setOnClickListener(v->{if(tab==0)go(5);else onBackPressed();});
   h.addView(left,dp(48),dp(48));weighted(h,new View(this));h.addView(image(R.drawable.wordmark),dp(Math.min(132,Math.max(52,width()-132))),dp(45));weighted(h,new View(this));
   ImageView right=glyph(R.drawable.menu,WHITE);right.setContentDescription("منو");right.setPadding(dp(11),dp(11),dp(11),dp(11));
-  right.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("IranPro One").setItems(new String[]{"خانه","ورود لینک اشتراک","انتخاب سرور","خرید اشتراک","آمار مصرف","پشتیبانی","حساب من","صفحه شروع"},(d,w)->{
-    if(w==1)importDialog();else if(w==2)serverDialog();else go(new int[]{0,0,0,5,1,2,3,4}[w]);
+  right.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("IranPro One").setItems(new String[]{"خانه","ورود لینک اشتراک","انتخاب سرور","خرید اشتراک","آمار مصرف","پشتیبانی","حساب من","صفحه شروع","تنظیمات اتصال"},(d,w)->{
+    if(w==1)importDialog();else if(w==2)serverDialog();else if(w==8)connectionOptions();else go(new int[]{0,0,0,5,1,2,3,4}[w]);
   }).show());h.addView(right,dp(48),dp(48));add(content,h);space(content,10);
  }
  void render(){
@@ -179,11 +180,33 @@ public final class MainActivity extends Activity {
   space(p,14);add(p,button(source.isEmpty()?"ورود لینک اشتراک":"به‌روزرسانی اشتراک",true,this::refresh));space(p,14);
   add(p,t("آمار مربوط به زمان دریافت اشتراک است. خط تیره یعنی پنل این مقدار را اعلام نکرده است.",13,MUTED,false));
  }
+ Spinner options(LinearLayout box,String title,String[] names,int current){
+  add(box,t(title,14,WHITE,true));Spinner sp=new Spinner(this);
+  ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);
+  adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);sp.setAdapter(adapter);
+  sp.setSelection(current);sp.setMinimumHeight(dp(48));add(box,sp);space(box,10);return sp;
+ }
+ void connectionOptions(){
+  if(active()||busy){toast("ابتدا اتصال را قطع کنید و منتظر پایان به‌روزرسانی بمانید");return;}
+  SharedPreferences pref=getPreferences(0);LinearLayout box=col();box.setPadding(dp(18),dp(10),dp(18),dp(8));
+  Spinner dns=options(box,"DNS رمزگذاری‌شده داخل تونل",new String[]{"Cloudflare 1.1.1.1","Google 8.8.8.8"},pref.getBoolean("google",false)?1:0);
+  int mtu=pref.getInt("mtu",1400),mins=pref.getInt("minutes",5);
+  Spinner size=options(box,"اندازه بسته (MTU)",new String[]{"1280","1400","1500"},mtu==1280?0:mtu==1500?2:1);
+  Spinner interval=options(box,"فاصله تست سرور در حالت خودکار",new String[]{"۱ دقیقه","۵ دقیقه","۱۰ دقیقه"},mins==1?0:mins==10?2:1);
+  CheckBox local=new CheckBox(this);local.setText("دسترسی مستقیم به شبکه محلی");local.setTextColor(WHITE);local.setMinHeight(dp(48));local.setChecked(pref.getBoolean("lan",false));add(box,local);
+  add(box,t("اگر روشن باشد، ترافیک مقصدهای دارای IP خصوصی مثل مودم و چاپگر خارج از تونل ارسال می‌شود. در شبکه عمومی خاموش بگذارید.",13,MUTED,false));
+  ScrollView form=new ScrollView(this);form.addView(box);
+  new AlertDialog.Builder(this).setTitle("تنظیمات اتصال").setView(form).setNegativeButton("انصراف",null).setPositiveButton("ذخیره",(d,w)->{
+   pref.edit().putBoolean("lan",local.isChecked()).putBoolean("google",dns.getSelectedItemPosition()==1)
+    .putInt("mtu",new int[]{1280,1400,1500}[size.getSelectedItemPosition()]).putInt("minutes",new int[]{1,5,10}[interval.getSelectedItemPosition()]).apply();
+   toast("تنظیمات برای اتصال بعدی ذخیره شد");
+  }).show();
+ }
  void privacy(){new AlertDialog.Builder(this).setTitle("حریم خصوصی").setMessage("اشتراک روی دستگاه رمزگذاری می‌شود. در حالت خودکار، هسته برای انتخاب سرور به www.gstatic.com درخواست می‌فرستد. بررسی اینترنت هم هر ۳۰ ثانیه از همین نشانی استفاده می‌کند. رسید فقط با انتخاب خودتان در برنامه دیگر به اشتراک گذاشته می‌شود.").setPositiveButton("بستن",null).show();}
  void account(){
   LinearLayout p=page("حساب من");LinearLayout c=card(p,PANEL,20);add(c,t("اشتراک این دستگاه",17,WHITE,true));space(c,7);add(c,t(fa(""+profiles.size())+" سرور  •  "+(source.isEmpty()?"محلی":"اشتراک آنلاین"),14,MINT,false));space(c,13);add(c,button("ورود لینک اشتراک",true,this::importDialog));space(c,9);add(c,button("انتخاب سرور",false,this::serverDialog));
   if(!source.isEmpty()){space(c,9);add(c,button("به‌روزرسانی",false,this::refresh));}
-  space(p,12);add(p,button("خرید اشتراک",false,()->go(5)));space(p,9);add(p,button("حریم خصوصی",false,this::privacy));
+  space(p,12);add(p,button("تنظیمات اتصال",false,this::connectionOptions));space(p,9);add(p,button("خرید اشتراک",false,()->go(5)));space(p,9);add(p,button("حریم خصوصی",false,this::privacy));
   if(!profiles.isEmpty()){space(p,9);TextView del=button("حذف اشتراک از دستگاه",false,()->{if(active()||busy){toast("ابتدا اتصال را قطع کنید");return;}new AlertDialog.Builder(this).setTitle("اشتراک محلی حذف شود؟").setMessage("برای بازیابی، لینک اشتراک لازم است.").setNegativeButton("انصراف",null).setPositiveButton("حذف",(d,w)->{ProfileStore.clear(this);profiles.clear();source="";selected=-1;quota=new Profiles.Quota();go(4);}).show();});del.setTextColor(0xffffb0ac);add(p,del);}
   space(p,16);add(p,mid("IranPro One • Beta 4 • Universal\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
  }

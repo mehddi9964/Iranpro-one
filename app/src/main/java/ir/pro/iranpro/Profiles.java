@@ -100,14 +100,30 @@ final class Profiles {
   return list;
  }
  static String config(ArrayList<Profile> list,int selected)throws Exception{
+  return config(list,selected,false,false,1400,5);
+ }
+ static int restoredIndex(Profile previous,List<Profile> nodes){
+  if(previous==null)return -1;
+  for(int i=0;i<nodes.size();i++)if(previous.outbound.toString().equals(nodes.get(i).outbound.toString()))return i;
+  return -1;
+ }
+ static String config(ArrayList<Profile> list,int selected,boolean lan,boolean google,int mtu,int minutes)throws Exception{
+  if(list.isEmpty()||selected < -1||selected>=list.size())throw new IllegalArgumentException("Invalid selection");
+  if(mtu!=1280&&mtu!=1400&&mtu!=1500)mtu=1400;
+  if(minutes!=1&&minutes!=5&&minutes!=10)minutes=5;
   JSONArray outs=new JSONArray(),tags=new JSONArray();
   if(selected>=0){Profile p=list.get(selected);JSONObject o=new JSONObject(p.outbound.toString());o.put("tag","proxy");outs.put(o);}
   else {for(int i=0;i<list.size();i++){JSONObject o=new JSONObject(list.get(i).outbound.toString());String tag="node-"+i;o.put("tag",tag);outs.put(o);tags.put(tag);}
-   outs.put(obj("type","urltest","tag","proxy","outbounds",tags,"url","https://www.gstatic.com/generate_204","interval","5m","tolerance",80));}
+   outs.put(obj("type","urltest","tag","proxy","outbounds",tags,"url","https://www.gstatic.com/generate_204","interval",minutes+"m","tolerance",80));}
+  JSONArray rules=array(obj("action","sniff"),obj("protocol","dns","action","hijack-dns"));
+  if(lan){
+   outs.put(obj("type","direct","tag","lan"));
+   rules.put(obj("ip_cidr",array("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","fc00::/7"),"action","route","outbound","lan"));
+  }
   return obj("log",obj("level","warn"),
-   "dns",obj("servers",array(obj("type","local","tag","local"),obj("type","https","tag","secure","server","1.1.1.1","detour","proxy")),"final","secure"),
-   "inbounds",array(obj("type","tun","tag","tun-in","address",array("172.19.0.1/30","fdfe:dcba:9876::1/126"),"mtu",1400,"auto_route",true,"strict_route",true,"stack","mixed")),
+   "dns",obj("servers",array(obj("type","local","tag","local"),obj("type","https","tag","secure","server",google?"8.8.8.8":"1.1.1.1","detour","proxy")),"final","secure"),
+   "inbounds",array(obj("type","tun","tag","tun-in","address",array("172.19.0.1/30","fdfe:dcba:9876::1/126"),"mtu",mtu,"auto_route",true,"strict_route",true,"stack","mixed")),
    "outbounds",outs,
-   "route",obj("auto_detect_interface",true,"default_domain_resolver","local","rules",array(obj("action","sniff"),obj("protocol","dns","action","hijack-dns")),"final","proxy")).toString();
+   "route",obj("auto_detect_interface",true,"default_domain_resolver","local","rules",rules,"final","proxy")).toString();
  }
 }

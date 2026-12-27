@@ -47,6 +47,19 @@ public class MobileTest {
   Path dir=Paths.get("build/fixture");Files.createDirectories(dir);
   Smoke.main(new String[]{dir.toString()});
   ArrayList<Profiles.Profile> ps=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19838");
+  assertEquals(0,Profiles.restoredIndex(ps.get(0),ps));
+  assertEquals(-1,Profiles.restoredIndex(null,ps));
+  assertEquals(-1,Profiles.restoredIndex(Profiles.parse("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19840"),ps));
+  for(int i=0;i<2;i++){
+   JSONObject variant=new JSONObject(Profiles.config(ps,-1,i==1,true,1280,10));
+   JSONArray rules=variant.getJSONObject("route").getJSONArray("rules");
+   assertEquals(i+2,rules.length());assertEquals("hijack-dns",rules.getJSONObject(1).getString("action"));
+   assertEquals("proxy",variant.getJSONObject("route").getString("final"));
+   assertEquals("8.8.8.8",variant.getJSONObject("dns").getJSONArray("servers").getJSONObject(1).getString("server"));
+   assertEquals(1280,variant.getJSONArray("inbounds").getJSONObject(0).getInt("mtu"));
+   assertEquals("10m",variant.getJSONArray("outbounds").getJSONObject(1).getString("interval"));
+   Files.write(dir.resolve("policy-"+i+".json"),variant.toString().getBytes("UTF-8"));
+  }
   JSONObject cfg=new JSONObject(Profiles.config(ps,0));
   Files.write(dir.resolve("out.json"),cfg.getJSONArray("outbounds").getJSONObject(0).toString().getBytes("UTF-8"));
  }

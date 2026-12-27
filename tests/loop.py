@@ -4,6 +4,10 @@ core=sys.argv[1]
 for p in sorted(root.glob('test-*.json')):
  subprocess.run([core,'check','-c',str(p)],check=True)
 assert len(list(root.glob("test-*.json")))==5
+assert len(list(root.glob("policy-*.json")))==2
+for p in root.glob('policy-*.json'):
+ subprocess.run([core,'check','-c',str(p)],check=True)
+print('PASS two additional route policies')
 class Handler(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
   self.send_response(204);self.end_headers()
