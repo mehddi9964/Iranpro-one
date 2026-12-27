@@ -25,15 +25,17 @@ public final class MainActivity extends Activity {
  ArrayList<Profiles.Profile> profiles=new ArrayList<>();String source="";int selected=-1,tab=0;
  LinearLayout content; TextView status,caption,connectButton,powerButton,serverLabel,subLabel;
  boolean busy=false,destroyed=false; String oldState="";
- final Runnable ticker=new Runnable(){public void run(){if(destroyed)return;updateStatus();ui.postDelayed(this,800);}};
+ final Runnable ticker=new Runnable(){public void run(){if(destroyed)return;updateTimer();ui.postDelayed(this,1000);}};
+ final BroadcastReceiver connectionReceiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){updateStatus();}};
+ boolean receiverRegistered=false;
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);getWindow().setStatusBarColor(NAVY);getWindow().setNavigationBarColor(0xff041d24);load();tab=profiles.isEmpty()&&!active()?4:0;if(b!=null){tab=b.getInt("tab",tab);plan=b.getInt("plan",3);elite=b.getBoolean("elite");receipt=b.getParcelable("receipt");draft=b.getString("draft","");}render();}
  String draft=""; EditText supportField;
  @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);b.putInt("plan",plan);b.putBoolean("elite",elite);b.putParcelable("receipt",receipt);b.putString("draft",supportField==null?draft:supportField.getText().toString());}
  int width(){return getResources().getConfiguration().screenWidthDp;}
  boolean compact(){return width()<360||getResources().getConfiguration().fontScale>1.18f;}
  LinearLayout adaptive(){return compact()?col():row();}
- @Override protected void onResume(){super.onResume();ui.removeCallbacks(ticker);ticker.run();}
- @Override protected void onPause(){ui.removeCallbacks(ticker);super.onPause();}
+ @Override protected void onResume(){super.onResume();if(!receiverRegistered){IntentFilter filter=new IntentFilter(IranVpnService.ACTION_STATE);if(Build.VERSION.SDK_INT>=33)registerReceiver(connectionReceiver,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(connectionReceiver,filter);receiverRegistered=true;}updateStatus();ui.removeCallbacks(ticker);ticker.run();}
+ @Override protected void onPause(){ui.removeCallbacks(ticker);if(receiverRegistered){try{unregisterReceiver(connectionReceiver);}catch(IllegalArgumentException ignored){}receiverRegistered=false;}super.onPause();}
  @Override protected void onDestroy(){destroyed=true;ui.removeCallbacks(ticker);worker.shutdownNow();super.onDestroy();}
  private void load(){try{JSONObject root=ProfileStore.load(this);if(root==null)return;quota.upload=root.optLong("upload",-1);quota.download=root.optLong("download",-1);quota.total=root.optLong("total",-1);quota.expire=root.optLong("expire",-1);quota.updated=root.optLong("updated",0);source=root.optString("source");selected=root.optInt("selected",-1);JSONArray a=root.getJSONArray("profiles");for(int i=0;i<a.length();i++){JSONObject p=a.getJSONObject(i);profiles.add(new Profiles.Profile(p.getString("label"),p.getString("type"),p.getString("host"),p.getInt("port"),p.getJSONObject("outbound")));}if(selected>=profiles.size())selected=-1;}catch(Exception e){toast("بازیابی اشتراک ناموفق بود؛ دوباره وارد کنید");}}
  int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
@@ -168,7 +170,10 @@ public final class MainActivity extends Activity {
   signal.setTextColor(up?MINT:live?GOLD:0xffffacac);
   orbLabel.setText(live?"قطع اتصال":"اتصال به VPN");orbLabel.setTextColor(live?MINT:WHITE);
   caption.setText(live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای اتصال روی نشان بزنید");
-  long start=IranVpnService.started,sec=Math.max(0,(SystemClock.elapsedRealtime()-start)/1000);
+  updateTimer();
+ }
+ void updateTimer(){
+  if(timer==null)return;boolean live=active();long start=IranVpnService.started,sec=Math.max(0,(SystemClock.elapsedRealtime()-start)/1000);
   timer.setText(live&&start>0?fa(String.format(Locale.US,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60)):"—");
  }
  LinearLayout page(String heading){LinearLayout p=pad(content,16);add(p,mid(heading,23,WHITE,true));space(p,18);return p;}
