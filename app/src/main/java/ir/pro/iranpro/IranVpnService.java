@@ -16,6 +16,8 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  public static volatile String detail="متصل نیست";
  static volatile String pendingConfig;
  static final String STOP="ir.pro.iranpro.STOP";
+ static final String ACTION_STATE="ir.pro.iranpro.CONNECTION_STATE";
+ private final Object verifyLock=new Object();
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final ExecutorService verifier=Executors.newSingleThreadExecutor();
  private volatile CommandServer server; private volatile ParcelFileDescriptor tun;
@@ -30,8 +32,11 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  private void status(long g,String s,String d){
   ConnectionStateMachine.State next="connected".equals(s)?ConnectionStateMachine.State.CONNECTED:ConnectionStateMachine.State.TUNNEL;
   if(!connection.transition(g,next))return;
-  state=s;detail=d;try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(17,notification(d));}catch(Exception ignored){}
+  state=s;detail=d;emitState();try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(17,notification(d));}catch(Exception ignored){}
  }
+ private void emitState(){sendBroadcast(new Intent(ACTION_STATE).setPackage(getPackageName()).putExtra("state",state).putExtra("detail",detail));}
+ private void wakeVerifier(){synchronized(verifyLock){verifyLock.notifyAll();}}
+ private void awaitVerification(){synchronized(verifyLock){try{verifyLock.wait(30000L);}catch(InterruptedException e){Thread.currentThread().interrupt();}}}
  private android.app.Notification notification(String d){
   NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
   nm.createNotificationChannel(new NotificationChannel("vpn","IranPro One VPN",NotificationManager.IMPORTANCE_LOW));
@@ -47,7 +52,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   if(config==null){state="idle";detail="اشتراک را انتخاب کنید";stopSelf();return START_NOT_STICKY;}
   final long g=connection.beginConnect();if(g<0)return START_NOT_STICKY;
   generation=g;stopping=false;state="starting";detail="در حال راه‌اندازی هسته";
-  startForeground(17,notification(detail));
+  startForeground(17,notification(detail));emitState();
   worker.execute(()->{
    try{
     if(stopping||g!=generation)return;
@@ -65,7 +70,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
     if(tun==null)throw new IOException("TUN unavailable");
     started=SystemClock.elapsedRealtime();status(g,"tunnel","تونل برقرار؛ بررسی اینترنت…");
     verifier.execute(()->verifyLoop(g));
-   }catch(Throwable e){if(!stopping&&g==generation){connection.transition(g,ConnectionStateMachine.State.ERROR);state="error";detail="راه‌اندازی ناموفق؛ کانفیگ یا شبکه را بررسی کنید";closeCore();stopForeground(true);stopSelf();}}
+   }catch(Throwable e){if(!stopping&&g==generation){connection.transition(g,ConnectionStateMachine.State.ERROR);state="error";detail="راه‌اندازی ناموفق؛ کانفیگ یا شبکه را بررسی کنید";emitState();closeCore();stopForeground(true);stopSelf();}}
   });
   return START_NOT_STICKY;
  }
@@ -79,12 +84,12 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
    }catch(Exception ignored){}
    if(g!=generation||stopping)return;
    status(g,verifiedState(code),code==204?"متصل • اینترنت تأیید شد":"تونل فعال • اینترنت تأیید نشده");
-   try{Thread.sleep(30000);}catch(InterruptedException e){return;}
+   awaitVerification();if(Thread.currentThread().isInterrupted())return;
   }
  }
  private void end(){
-  if(stopping)return;final long g=connection.beginStop();if(g<0)return;generation=g;stopping=true;pendingConfig=null;state="stopping";detail="در حال قطع اتصال";
-  worker.execute(()->{closeCore();if(connection.transition(g,ConnectionStateMachine.State.IDLE)){state="idle";detail="متصل نیست";}stopForeground(true);stopSelf();});
+  if(stopping)return;final long g=connection.beginStop();if(g<0)return;generation=g;stopping=true;pendingConfig=null;state="stopping";detail="در حال قطع اتصال";emitState();wakeVerifier();
+  worker.execute(()->{closeCore();if(connection.transition(g,ConnectionStateMachine.State.IDLE)){state="idle";detail="متصل نیست";emitState();}stopForeground(true);stopSelf();});
  }
  private void closeCore(){started=0;
   CommandServer s=server;server=null;if(s!=null){try{s.closeService();}catch(Throwable ignored){}try{s.close();}catch(Throwable ignored){}}
@@ -119,11 +124,11 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   }catch(Exception ignored){}
  }
  @Override public synchronized void startDefaultInterfaceMonitor(InterfaceUpdateListener l){
-  closeMonitor();netListener=l;netCallback=new ConnectivityManager.NetworkCallback(){@Override public void onAvailable(Network n){announce();}@Override public void onLost(Network n){announce();}@Override public void onLinkPropertiesChanged(Network n,LinkProperties p){announce();}@Override public void onCapabilitiesChanged(Network n,NetworkCapabilities c){announce();}};
+  closeMonitor();netListener=l;netCallback=new ConnectivityManager.NetworkCallback(){@Override public void onAvailable(Network n){announce();wakeVerifier();}@Override public void onLost(Network n){announce();wakeVerifier();}@Override public void onLinkPropertiesChanged(Network n,LinkProperties p){announce();wakeVerifier();}@Override public void onCapabilitiesChanged(Network n,NetworkCapabilities c){announce();wakeVerifier();}};
   cm.registerNetworkCallback(new NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),netCallback);announce();
  }
  private synchronized void closeMonitor(){if(netCallback!=null){try{cm.unregisterNetworkCallback(netCallback);}catch(Exception ignored){}netCallback=null;}netListener=null;}
- @Override public void closeDefaultInterfaceMonitor(InterfaceUpdateListener l){closeMonitor();}
+ @Override public void closeDefaultInterfaceMonitor(InterfaceUpdateListener l){closeMonitor();wakeVerifier();}
  @Override public NetworkInterfaceIterator getInterfaces()throws Exception{
   ArrayList<io.nekohasekai.libbox.NetworkInterface> result=new ArrayList<>();HashSet<String> seen=new HashSet<>();
   for(Network n:cm.getAllNetworks()){LinkProperties p=cm.getLinkProperties(n);NetworkCapabilities c=cm.getNetworkCapabilities(n);
