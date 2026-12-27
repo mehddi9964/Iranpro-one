@@ -19,8 +19,10 @@ jobs:
           gradle-version: '8.9'
       - name: Download verified core
         run: bash fetch-libbox.sh
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
       - name: Install Android SDK Platform
-        run: sdkmanager 'platforms;android-34'
+        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
       - name: Build Universal debug APK
         run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
