@@ -2,7 +2,7 @@ name: Build IranPro One
 on:
   workflow_dispatch:
   push:
-    branches: [main, independent-routing]
+    branches: [main, independent-routing, beta9-candidate]
 permissions:
   contents: read
 jobs:
@@ -29,10 +29,6 @@ jobs:
           fi
       - name: Build Universal debug APK
         run: gradle :app:assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: IranPro-One-universal
-          path: app/build/outputs/apk/debug/*.apk
       - name: Check Universal APK
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
@@ -42,10 +38,13 @@ jobs:
       - name: Android layout and state tests
         run: gradle :app:testDebugUnitTest
       - name: Local connection simulation
-        if: always()
         run: |
           base=https://github.com/SagerNet/sing-box/releases/download/v1.14.11
           tarball=sing-box-1.14.11-linux-amd64.tar.gz
           curl -fsSL --retry 3 "$base/$tarball" -o "$tarball"
           tar xzf "$tarball" sing-box-1.14.11-linux-amd64/sing-box
           python3 tests/loop.py ./sing-box-1.14.11-linux-amd64/sing-box
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IranPro-One-universal
+          path: app/build/outputs/apk/debug/*.apk

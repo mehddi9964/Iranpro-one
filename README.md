@@ -39,3 +39,9 @@ Universal APK with adaptive layouts, portrait and landscape, and larger touch ta
 Run gradle :app:testDebugUnitTest for Android 34 Robolectric tests. Then run python3 tests/loop.py /path/to/sing-box with sing-box 1.14.11 on Linux.
 The local test uses an isolated SOCKS inbound and the application-generated Shadowsocks outbound. It does not exercise Android VPN permissions, TUN, public DNS or a customer server.
 Debug certificates can differ between CI builds.
+
+## 1.0.0-beta.9 (release candidate)
+Independent Java/Android client with the pinned sing-box 1.14.11 binary; no Hiddify app or core code is incorporated. Universal APK supports four ABIs. Settings now include DNS-over-HTTPS selection, MTU, automatic test interval, optional private-LAN and .ir-domain direct routing, and exclusions for selected visible launcher apps. These exclusions deliberately bypass the VPN, and default off. DNS requests continue to use the configured encrypted upstream through the VPN (proxy endpoint bootstrap uses local DNS).
+Connection status measures HTTPS request latency through the Android VPN, not ICMP ping. A failed check leaves the tunnel active and retries sooner; the core's existing URLTest selects a server in automatic mode. This is not a guarantee of reconnecting all transports or surviving Android process termination.
+Share-link support adds basic Hysteria2 and TUIC and imports a strict subset of sing-box JSON and Clash YAML proxy nodes. Unrecognized or unsafe nodes are skipped. The app builds its own routes; supplied routes, executable extensions, arbitrary config options, and insecure TLS are not imported.
+No Xray/XHTTP, WireGuard, complete Iran GeoIP, load balancing, or production performance claims. Physical-device permission, VPN routing, leak, battery and memory tests and live customer server tests remain required. Debug signing keys may vary by CI run. A public beta is not a production-signed release.

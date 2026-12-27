@@ -41,6 +41,19 @@ final class Profiles {
    String method=auth.substring(0,sep),pass=auth.substring(sep+1);if(pass.isEmpty())throw new IllegalArgumentException("Missing password");
    return new Profile(label.isEmpty()?"Shadowsocks • "+h:label,type,h,p,obj("type","shadowsocks","server",h,"server_port",p,"method",method,"password",pass));
   }
+  if(Arrays.asList("hy2","hysteria2","tuic").contains(type)){
+   URI u=new URI(line);String h=cleanHost(u.getHost());int pr=u.getPort()<0?443:u.getPort();port(pr);
+   String auth=u.getRawUserInfo();if(auth==null||auth.isEmpty())throw new IllegalArgumentException("Missing credentials");
+   Map<String,String> q=query(u.getRawQuery());
+   if(Arrays.asList("1","true").contains(get(q,"insecure","0").toLowerCase(Locale.ROOT))||q.containsKey("pinSHA256")||q.containsKey("mport"))throw new IllegalArgumentException("Unsupported TLS or port hopping");
+   boolean tuic=type.equals("tuic");type=tuic?"tuic":"hysteria2";
+   JSONObject o=obj("type",type,"server",h,"server_port",pr);
+   if(tuic){int split=auth.indexOf(':');if(split<1)throw new IllegalArgumentException("TUIC credentials");
+    o.put("uuid",UUID.fromString(dec(auth.substring(0,split))).toString());o.put("password",dec(auth.substring(split+1)));
+    o.put("congestion_control",get(q,"congestion_control","bbr"));o.put("udp_relay_mode",get(q,"udp_relay_mode","native"));
+   }else{o.put("password",dec(auth));String obfs=get(q,"obfs","");if(!obfs.isEmpty()){if(!obfs.equals("salamander")||get(q,"obfs-password","").isEmpty())throw new IllegalArgumentException("Unsupported obfs");o.put("obfs",obj("type",obfs,"password",q.get("obfs-password")));}}
+   q.put("security","tls");addTls(o,q,h,true);return new Profile(u.getRawFragment()==null?type+" • "+h:dec(u.getRawFragment()),type,h,pr,o);
+  }
   if(!type.equals("vless")&&!type.equals("trojan"))throw new IllegalArgumentException("Unsupported scheme");
   URI u=new URI(line);String h=cleanHost(u.getHost());int p=u.getPort();port(p);String id=u.getRawUserInfo()==null?"":dec(u.getRawUserInfo());if(id.isEmpty())throw new IllegalArgumentException("Missing credentials");
   Map<String,String> q=query(u.getRawQuery());JSONObject o=obj("type",type,"server",h,"server_port",p);
@@ -93,7 +106,9 @@ final class Profiles {
  static ArrayList<Profile> parseAll(String input,Quota q)throws Exception{
   String data=input.trim();if(data.length()>LIMIT)throw new IllegalArgumentException("Too large");
   if(data.startsWith("https://")&&!data.contains("\n"))data=fetch(data,q);
+  if(data.startsWith("{")||data.startsWith("[")||data.contains("proxies:"))return StructuredProfiles.parse(data);
   if(!data.contains("://"))data=b64(data);
+  if(data.startsWith("{")||data.startsWith("[")||data.contains("proxies:"))return StructuredProfiles.parse(data);
   ArrayList<Profile> list=new ArrayList<>();Set<String> seen=new HashSet<>();
   for(String l:data.split("[\\r\\n]+")){l=l.trim();if(l.isEmpty()||!seen.add(l))continue;try{list.add(parse(l));}catch(Exception ignored){}if(list.size()>=200)break;}
   if(list.isEmpty())throw new IllegalArgumentException("No supported profiles");
@@ -108,6 +123,9 @@ final class Profiles {
   return -1;
  }
  static String config(ArrayList<Profile> list,int selected,boolean lan,boolean google,int mtu,int minutes)throws Exception{
+  return config(list,selected,lan,google,mtu,minutes,false);
+ }
+ static String config(ArrayList<Profile> list,int selected,boolean lan,boolean google,int mtu,int minutes,boolean iran)throws Exception{
   if(list.isEmpty()||selected < -1||selected>=list.size())throw new IllegalArgumentException("Invalid selection");
   if(mtu!=1280&&mtu!=1400&&mtu!=1500)mtu=1400;
   if(minutes!=1&&minutes!=5&&minutes!=10)minutes=5;
@@ -116,10 +134,11 @@ final class Profiles {
   else {for(int i=0;i<list.size();i++){JSONObject o=new JSONObject(list.get(i).outbound.toString());String tag="node-"+i;o.put("tag",tag);outs.put(o);tags.put(tag);}
    outs.put(obj("type","urltest","tag","proxy","outbounds",tags,"url","https://www.gstatic.com/generate_204","interval",minutes+"m","tolerance",80));}
   JSONArray rules=array(obj("action","sniff"),obj("protocol","dns","action","hijack-dns"));
-  if(lan){
+  if(lan||iran){
    outs.put(obj("type","direct","tag","lan"));
-   rules.put(obj("ip_cidr",array("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","fc00::/7"),"action","route","outbound","lan"));
+   if(lan)rules.put(obj("ip_cidr",array("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","fc00::/7"),"action","route","outbound","lan"));
   }
+  if(iran)rules.put(obj("domain_suffix",array(".ir"),"action","route","outbound","lan"));
   return obj("log",obj("level","warn"),
    "dns",obj("servers",array(obj("type","local","tag","local"),obj("type","https","tag","secure","server",google?"8.8.8.8":"1.1.1.1","detour","proxy")),"final","secure"),
    "inbounds",array(obj("type","tun","tag","tun-in","address",array("172.19.0.1/30","fdfe:dcba:9876::1/126"),"mtu",mtu,"auto_route",true,"strict_route",true,"stack","mixed")),

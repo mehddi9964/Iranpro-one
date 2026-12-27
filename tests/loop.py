@@ -8,6 +8,10 @@ assert len(list(root.glob("policy-*.json")))==2
 for p in root.glob('policy-*.json'):
  subprocess.run([core,'check','-c',str(p)],check=True)
 print('PASS two additional route policies')
+assert len(list(root.glob("extended-*.json")))==3
+for p in root.glob('extended-*.json'):
+ subprocess.run([core,'check','-c',str(p)],check=True)
+print('PASS Hysteria2, TUIC and Iran domain routing config validation')
 class Handler(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
   self.send_response(204);self.end_headers()

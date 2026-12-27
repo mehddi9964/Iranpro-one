@@ -63,4 +63,21 @@ public class MobileTest {
   JSONObject cfg=new JSONObject(Profiles.config(ps,0));
   Files.write(dir.resolve("out.json"),cfg.getJSONArray("outbounds").getJSONObject(0).toString().getBytes("UTF-8"));
  }
+ @Test public void extendedProfiles()throws Exception{
+  Path dir=Paths.get("build/fixture");Files.createDirectories(dir);
+  String id="7ba5056b-97cf-42d2-8b84-e7bc2f709689";
+  ArrayList<Profiles.Profile> list=Profiles.parseAll("hy2://sample@example.com:443?sni=example.com#HY2\ntuic://"+id+":sample@example.com:443?sni=example.com#TUIC");
+  assertEquals(2,list.size());
+  for(int i=0;i<2;i++)Files.write(dir.resolve("extended-"+i+".json"),Profiles.config(list,i).getBytes("UTF-8"));
+  String json=Profiles.obj("outbounds",Profiles.array(Profiles.obj("type","shadowsocks","tag","test","server","127.0.0.1","server_port",19838,"method","aes-256-gcm","password","test"),Profiles.obj("type","direct","tag","direct"))).toString();
+  ArrayList<Profiles.Profile> js=Profiles.parseAll(json);assertEquals(1,js.size());
+  String yaml="proxies:\n  - {name: test, type: ss, server: 127.0.0.1, port: 19838, cipher: aes-256-gcm, password: test}\n";
+  assertEquals("shadowsocks",Profiles.parseAll(yaml).get(0).type);
+  try{Profiles.parseAll("proxies:\n  - {name: bad, type: trojan, server: example.com, port: 443, password: test, skip-cert-verify: true}");fail();}catch(IllegalArgumentException expected){}
+  JSONObject ir=new JSONObject(Profiles.config(js,0,false,false,1400,5,true));
+  assertEquals(".ir",ir.getJSONObject("route").getJSONArray("rules").getJSONObject(2).getJSONArray("domain_suffix").getString(0));
+  Files.write(dir.resolve("extended-region.json"),ir.toString().getBytes("UTF-8"));
+  System.out.println("PASS structured import, two additional protocol parsers, opt-in domain route");
+ }
+
 }
