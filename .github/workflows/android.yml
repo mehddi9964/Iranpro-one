@@ -2,7 +2,7 @@ name: Build IranPro One
 on:
   workflow_dispatch:
   push:
-    branches: [main, independent-routing, beta9-candidate, beta10-candidate]
+    branches: [main, independent-routing, beta9-candidate, beta10-candidate, beta11-candidate]
 permissions:
   contents: write
 jobs:
@@ -52,13 +52,13 @@ jobs:
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
           sha256sum "$apk"
           signer="$ANDROID_HOME/build-tools/34.0.0/apksigner"
-          "$signer" verify --print-certs "$apk" | tee /tmp/beta10-cert.txt
-          if curl -fsSL --retry 2 'https://github.com/mehddi9964/Iranpro-one/releases/download/v1.0.0-beta.9/IranPro-One-Beta9-Universal.apk' -o /tmp/beta9.apk; then
-            "$signer" verify --print-certs /tmp/beta9.apk | tee /tmp/beta9-cert.txt
-            if diff <(grep 'certificate SHA-256 digest' /tmp/beta9-cert.txt) <(grep 'certificate SHA-256 digest' /tmp/beta10-cert.txt); then
-              echo 'Beta9 and Beta10 signing certificates match'
+          "$signer" verify --print-certs "$apk" | tee /tmp/beta11-cert.txt
+          if curl -fsSL --retry 2 'https://github.com/mehddi9964/Iranpro-one/releases/download/v1.0.0-beta.10/IranPro-One-Beta10-Universal.apk' -o /tmp/beta10.apk; then
+            "$signer" verify --print-certs /tmp/beta10.apk | tee /tmp/beta10-cert.txt
+            if diff <(grep 'certificate SHA-256 digest' /tmp/beta10-cert.txt) <(grep 'certificate SHA-256 digest' /tmp/beta11-cert.txt); then
+              echo 'Beta10 and Beta11 signing certificates match'
             else
-              echo '::warning::Beta9 and Beta10 signing certificates differ; backup subscription links and uninstall previous APK before installation'
+              echo '::warning::Beta10 and Beta11 signing certificates differ; backup subscription links and uninstall previous APK before installation'
             fi
           fi
       - name: Android layout and state tests
@@ -75,15 +75,15 @@ jobs:
           name: IranPro-One-universal
           path: app/build/outputs/apk/debug/*.apk
 
-      - name: Publish verified Beta 10 Universal
-        if: github.ref == 'refs/heads/beta10-candidate'
+      - name: Publish verified Beta 11 Universal
+        if: github.ref == 'refs/heads/beta11-candidate'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk IranPro-One-Beta10-Universal.apk
-          sha256sum IranPro-One-Beta10-Universal.apk > IranPro-One-Beta10-Universal.apk.sha256
-          gh release create v1.0.0-beta.10 IranPro-One-Beta10-Universal.apk IranPro-One-Beta10-Universal.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "IranPro One Beta 10 Universal" --notes "Responsive onboarding and purchase, animations, independent server page, authenticated per-node HTTPS latency and opt-in speed tests. Connect VPN first. Existing beta installations may require backup and uninstall if the signing certificate differs. Automated layout and local proxy routing tests passed; not tested on a physical Android device."
-          gh release view v1.0.0-beta.10 --json url,assets
+          cp app/build/outputs/apk/debug/app-debug.apk IranPro-One-Beta11-Universal.apk
+          sha256sum IranPro-One-Beta11-Universal.apk > IranPro-One-Beta11-Universal.apk.sha256
+          gh release create v1.0.0-beta.11 IranPro-One-Beta11-Universal.apk IranPro-One-Beta11-Universal.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "IranPro One Beta 11 Universal" --notes "Midnight blue electric theme, animated native connection shield with verified-state feedback, and low-traffic foreground-only live HTTPS latency. One automatic node sample at most every 20 seconds, no automatic speed transfers. Connect VPN first. Existing beta installations may require backup and uninstall if the signing certificate differs. Automated layout and local proxy routing tests passed; not tested on a physical Android device."
+          gh release view v1.0.0-beta.11 --json url,assets
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/iranpro-signing.jks"

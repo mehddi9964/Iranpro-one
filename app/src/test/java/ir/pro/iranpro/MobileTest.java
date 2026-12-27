@@ -37,7 +37,7 @@ public class MobileTest {
      root.layout(0,0,s[0],s[1]-64);check(root);assertTrue(((ViewGroup)root).getChildAt(0).getHeight()>80);
     }
     a.go(0);for(String state:new String[]{"starting","tunnel","connected","stopping","idle","error"}){
-      IranVpnService.state=state;a.updateStatus();assertEquals(state.equals("connected"),a.signal.getText().toString().equals("متصل"));
+      IranVpnService.state=state;a.updateStatus();assertEquals(state.equals("connected"),a.signal.getText().toString().equals("●  متصل"));
     }IranVpnService.state="idle";
    }
   }
@@ -94,5 +94,24 @@ public class MobileTest {
    Files.write(dir.resolve("diagnostics-"+mode+".json"),cfg.toString().getBytes("UTF-8"));
   }
   assertEquals(8,Diagnostics.mbps(1000000,1),.01);
+ }
+ @Test public void livePingAndVisualState(){
+  LivePingBudget.resetForTest();
+  assertTrue(LivePingBudget.acquire(0));assertFalse(LivePingBudget.acquire(20000));
+  LivePingBudget.release();assertFalse(LivePingBudget.acquire(19999));
+  assertTrue(LivePingBudget.acquire(20000));LivePingBudget.release();
+  assertFalse(LivePingBudget.acquire(39999));assertTrue(LivePingBudget.acquire(40000));LivePingBudget.release();
+  assertEquals(0,LivePingBudget.next(4,4));assertEquals(-1,LivePingBudget.next(0,0));LivePingBudget.resetForTest();
+  assertTrue(ConnectionOrb.verified("connected"));for(String state:new String[]{"idle","starting","tunnel","stopping","error"})assertFalse(ConnectionOrb.verified(state));
+  assertNotEquals(ConnectionOrb.color("idle"),ConnectionOrb.color("connected"));
+  assertNotEquals(ConnectionOrb.color("error"),ConnectionOrb.color("connected"));
+  try(org.robolectric.android.controller.ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+   MainActivity a=ctl.get();ConnectionOrb view=new ConnectionOrb(a);
+   view.measure(View.MeasureSpec.makeMeasureSpec(300,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(260,View.MeasureSpec.EXACTLY));view.layout(0,0,300,260);
+   android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(300,260,android.graphics.Bitmap.Config.ARGB_8888);
+   for(String state:new String[]{"idle","starting","tunnel","connected","stopping","error"}){view.state(state);view.draw(new android.graphics.Canvas(bitmap));}
+   assertNotEquals(0,bitmap.getPixel(150,130));bitmap.recycle();
+  }
+  System.out.println("PASS live ping request gate, visual states and canvas rendering");
  }
 }

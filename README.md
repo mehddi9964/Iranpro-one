@@ -58,3 +58,6 @@ Installation: the beta application ID remains ir.pro.iranpro.beta. Set repositor
 IRANPRO_KEYSTORE_B64, IRANPRO_STORE_PASSWORD, IRANPRO_KEY_ALIAS, IRANPRO_KEY_PASSWORD for
 stable signing; absent these, CI uses the runner debug signing key. An incompatible signature
 requires exporting subscription links before uninstalling the previous build. Never publish a private signing key.
+
+## Beta 11 — electric blue
+Original Android Canvas animated shield: orbital lights, pulse waves, progress arc, distinct verified lock and explicit connection text; reduced motion follows system settings. Midnight blue / electric blue branding across the native screens. Home shows VPN verification RTT and duration. Live per-node HTTPS response-time probes run only on the visible configurations page while VPN is active, with a process-wide one-at-a-time gate and at most one start every 20 seconds (3/min). Visible rows are prioritized, other profiles are rotated gradually. No automatic download/upload speed tests. Disable live probes in the configurations page. No changes to the underlying sing-box configuration or proxy protocol implementation.
