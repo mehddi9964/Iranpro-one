@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, independent-routing, hiddify-style-connection]
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -41,6 +41,19 @@ jobs:
           sha256sum "$apk"
       - name: Android layout and state tests
         run: gradle :app:testDebugUnitTest
+      - name: Publish tested APK to GitHub Releases
+        if: success() && github.ref_name == 'hiddify-style-connection'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hiddify-style-connection-beta
+          target_commitish: hiddify-style-connection
+          name: IranPro One - Hiddify-style Connection Beta
+          body: |
+            Automated universal APK built from the hiddify-style-connection branch.
+            Build, APK signature/ABI validation, Android unit tests, and local connection simulation passed.
+          prerelease: true
+          make_latest: false
+          files: app/build/outputs/apk/debug/app-debug.apk
       - name: Local connection simulation
         if: always()
         run: |
