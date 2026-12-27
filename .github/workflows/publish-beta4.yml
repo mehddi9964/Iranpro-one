@@ -1,0 +1,28 @@
+name: Publish IranPro One Beta 4 APK
+on:
+  push:
+    branches: ['publish/beta4']
+    paths: ['.github/workflows/publish-beta4.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download successful build artifact
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/iranpro"
+          gh run download 52118308926 --name IranPro-One-universal --dir "$RUNNER_TEMP/iranpro"
+          mv "$RUNNER_TEMP/iranpro/app-debug.apk" "$RUNNER_TEMP/iranpro/IranPro-One-Beta4-Universal.apk"
+          unzip -tq "$RUNNER_TEMP/iranpro/IranPro-One-Beta4-Universal.apk"
+          sha256sum "$RUNNER_TEMP/iranpro/IranPro-One-Beta4-Universal.apk"
+      - name: Publish direct download
+        run: |
+          set -euo pipefail
+          gh release create v1.0.0-beta.4 "$RUNNER_TEMP/iranpro/IranPro-One-Beta4-Universal.apk" --target 6d9e8421f386690d3bd72ffca09886e87005c798 --title "IranPro One Beta 4 Universal" --prerelease --notes "Android beta build from successful GitHub Actions run 52118308926. Debug-signed APK; Android 8+. Real-device VPN connectivity has not been tested."
+          gh release view v1.0.0-beta.4 --json url,assets
