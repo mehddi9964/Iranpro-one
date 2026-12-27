@@ -29,8 +29,9 @@ public class MobileTest {
    RuntimeEnvironment.setFontScale(s[2]/100f);
    try(org.robolectric.android.controller.ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
     MainActivity a=ctl.get();assertEquals(s[0],a.width());
+    a.profiles=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19838#Alpha\nss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19840#Beta");
     a.quota.total=500L<<30;a.quota.download=123L<<30;a.quota.upload=15L<<30;
-    for(int page=0;page<7;page++){
+    for(int page=0;page<8;page++){
      context=Arrays.toString(s)+" page="+page;a.go(page);ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
      root.measure(View.MeasureSpec.makeMeasureSpec(s[0],View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(s[1]-64,View.MeasureSpec.EXACTLY));
      root.layout(0,0,s[0],s[1]-64);check(root);assertTrue(((ViewGroup)root).getChildAt(0).getHeight()>80);
@@ -40,7 +41,7 @@ public class MobileTest {
     }IranVpnService.state="idle";
    }
   }
-  assertEquals(0,errors);System.out.println("PASS 49 screen layouts");assertEquals("connected",IranVpnService.verifiedState(204));
+  assertEquals(0,errors);System.out.println("PASS 56 screen layouts");assertEquals("connected",IranVpnService.verifiedState(204));
   for(int code:new int[]{-1,200,302,500})assertEquals("tunnel",IranVpnService.verifiedState(code));
  }
  @Test public void profiles()throws Exception{
@@ -80,4 +81,18 @@ public class MobileTest {
   System.out.println("PASS structured import, two additional protocol parsers, opt-in domain route");
  }
 
+ @Test public void diagnostics()throws Exception{
+  Path dir=Paths.get("build/fixture");Files.createDirectories(dir);
+  ArrayList<Profiles.Profile> ps=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19838#Alpha\nss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19840#Beta");
+  Diagnostics.Session sess=new Diagnostics.Session(19841,2,"fixture-secret",1);
+  for(int mode:new int[]{-1,0,1}){
+   JSONObject cfg=new JSONObject(Diagnostics.config(Profiles.config(ps,mode),ps,mode,sess));
+   assertEquals("socks",cfg.getJSONArray("inbounds").getJSONObject(1).getString("type"));
+   JSONArray rules=cfg.getJSONObject("route").getJSONArray("rules");
+   assertEquals("node-0",rules.getJSONObject(0).getJSONArray("auth_user").getString(0));
+   assertEquals("reject",rules.getJSONObject(2).getString("action"));
+   Files.write(dir.resolve("diagnostics-"+mode+".json"),cfg.toString().getBytes("UTF-8"));
+  }
+  assertEquals(8,Diagnostics.mbps(1000000,1),.01);
+ }
 }

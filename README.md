@@ -45,3 +45,16 @@ Independent Java/Android client with the pinned sing-box 1.14.11 binary; no Hidd
 Connection status measures HTTPS request latency through the Android VPN, not ICMP ping. A failed check leaves the tunnel active and retries sooner; the core's existing URLTest selects a server in automatic mode. This is not a guarantee of reconnecting all transports or surviving Android process termination.
 Share-link support adds basic Hysteria2 and TUIC and imports a strict subset of sing-box JSON and Clash YAML proxy nodes. Unrecognized or unsafe nodes are skipped. The app builds its own routes; supplied routes, executable extensions, arbitrary config options, and insecure TLS are not imported.
 No Xray/XHTTP, WireGuard, complete Iran GeoIP, load balancing, or production performance claims. Physical-device permission, VPN routing, leak, battery and memory tests and live customer server tests remain required. Debug signing keys may vary by CI run. A public beta is not a production-signed release.
+
+## Beta 10 Universal
+Native responsive welcome and purchase layouts, scrollable content with an accessible server tab,
+ripple and entrance animations respecting Android's animation setting. Test every server's HTTPS
+response time (not ICMP). Connect first, then test individual profiles or all pings; speed tests are
+individual and transfer about 5 MiB through that profile to Cloudflare. Results are session-local,
+not estimates. The authenticated loopback SOCKS listener is available only in the running VPN,
+uses a randomly generated credential, and has explicit per-user routes with reject fallback.
+Sort by name, ping, download or upload; untested values are shown as dashes.
+Installation: the beta application ID remains ir.pro.iranpro.beta. Set repository Actions secrets
+IRANPRO_KEYSTORE_B64, IRANPRO_STORE_PASSWORD, IRANPRO_KEY_ALIAS, IRANPRO_KEY_PASSWORD for
+stable signing; absent these, CI uses the runner debug signing key. An incompatible signature
+requires exporting subscription links before uninstalling the previous build. Never publish a private signing key.

@@ -35,4 +35,31 @@ try:
   assert probe()!=b'204','unexpected bypass'
  print('PASS 5 configs, Shadowsocks 204, disconnect, reconnect, no direct fallback in fixture')
 finally:
- client.terminate();client.wait();server.shutdown()
+ client.terminate();client.wait();server.shutdown();server.server_close()
+# Validate actual generated diagnostic routing for manual and automatic modes.
+for p in root.glob('diagnostics-*.json'):
+ subprocess.run([core,'check','-c',str(p)],check=True)
+assert len(list(root.glob('diagnostics-*.json')))==3
+# Use generated routes without TUN for deterministic local, authenticated two-node routing.
+cfg=json.loads((root/'diagnostics-0.json').read_text())
+cfg['inbounds']=[i for i in cfg['inbounds'] if i['type']=='socks']
+cfg['route'].pop('auto_detect_interface',None)
+cfg['route'].pop('default_domain_resolver',None)
+cfg.pop('dns',None)
+cfg['route']['rules']=cfg['route']['rules'][:3]
+p=root/'diagnostic-runtime.json';p.write_text(json.dumps(cfg))
+server=http.server.HTTPServer(('127.0.0.1',19839),Handler)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+client=subprocess.Popen([core,'run','-c',str(p)])
+peer=launch('peer',dict(type='shadowsocks',listen_port=19838,method='aes-256-gcm',password='test'),dict(type='direct'))
+def diag(user,password):
+ return subprocess.run(['curl','-s','--max-time','4','--noproxy','','--socks5-hostname','127.0.0.1:19841','--proxy-user',user+':'+password,'-o','/dev/null','-w','%{http_code}','http://127.0.0.1:19839/'],capture_output=True).stdout
+try:
+ time.sleep(1)
+ assert client.poll() is None and peer.poll() is None
+ assert diag('node-0','fixture-secret')==b'204'
+ assert diag('node-1','fixture-secret')!=b'204','wrong server or direct fallback'
+ assert diag('node-0','wrong')!=b'204','authentication bypass'
+finally:
+ client.terminate();client.wait();peer.terminate();peer.wait();server.shutdown()
+print('PASS authenticated per-node routing, unavailable node and invalid password have no fallback')

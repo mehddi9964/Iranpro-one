@@ -2,9 +2,9 @@ name: Build IranPro One
 on:
   workflow_dispatch:
   push:
-    branches: [main, independent-routing, beta9-candidate]
+    branches: [main, independent-routing, beta9-candidate, beta10-candidate]
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,6 +27,22 @@ jobs:
           if [[ ! -d "$SDK/platforms/android-34" || ! -d "$SDK/build-tools/34.0.0" ]]; then
             "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" 'platforms;android-34' 'build-tools;34.0.0'
           fi
+      - name: Prepare optional stable signing
+        env:
+          KEYSTORE_B64: ${{ secrets.IRANPRO_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.IRANPRO_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.IRANPRO_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.IRANPRO_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
+            umask 077
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/iranpro-signing.jks"
+            echo "IRANPRO_KEYSTORE_FILE=$RUNNER_TEMP/iranpro-signing.jks" >> "$GITHUB_ENV"
+            echo "IRANPRO_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "IRANPRO_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "IRANPRO_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          fi
       - name: Build Universal debug APK
         run: gradle :app:assembleDebug
       - name: Check Universal APK
@@ -35,6 +51,16 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do unzip -p "$apk" "lib/$abi/libbox.so" > /dev/null; done
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
           sha256sum "$apk"
+          signer="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$signer" verify --print-certs "$apk" | tee /tmp/beta10-cert.txt
+          if curl -fsSL --retry 2 'https://github.com/mehddi9964/Iranpro-one/releases/download/v1.0.0-beta.9/IranPro-One-Beta9-Universal.apk' -o /tmp/beta9.apk; then
+            "$signer" verify --print-certs /tmp/beta9.apk | tee /tmp/beta9-cert.txt
+            if diff <(grep 'certificate SHA-256 digest' /tmp/beta9-cert.txt) <(grep 'certificate SHA-256 digest' /tmp/beta10-cert.txt); then
+              echo 'Beta9 and Beta10 signing certificates match'
+            else
+              echo '::warning::Beta9 and Beta10 signing certificates differ; backup subscription links and uninstall previous APK before installation'
+            fi
+          fi
       - name: Android layout and state tests
         run: gradle :app:testDebugUnitTest
       - name: Local connection simulation
@@ -48,3 +74,16 @@ jobs:
         with:
           name: IranPro-One-universal
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish verified Beta 10 Universal
+        if: github.ref == 'refs/heads/beta10-candidate'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk IranPro-One-Beta10-Universal.apk
+          sha256sum IranPro-One-Beta10-Universal.apk > IranPro-One-Beta10-Universal.apk.sha256
+          gh release create v1.0.0-beta.10 IranPro-One-Beta10-Universal.apk IranPro-One-Beta10-Universal.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "IranPro One Beta 10 Universal" --notes "Responsive onboarding and purchase, animations, independent server page, authenticated per-node HTTPS latency and opt-in speed tests. Connect VPN first. Existing beta installations may require backup and uninstall if the signing certificate differs. Automated layout and local proxy routing tests passed; not tested on a physical Android device."
+          gh release view v1.0.0-beta.10 --json url,assets
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/iranpro-signing.jks"

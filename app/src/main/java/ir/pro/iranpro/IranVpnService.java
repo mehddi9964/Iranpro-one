@@ -15,6 +15,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  static volatile long started; public static volatile String state="idle";
  public static volatile String detail="متصل نیست";
  static volatile String pendingConfig;
+ static volatile Diagnostics.Session pendingDiagnostics, diagnostics;
  static volatile Set<String> pendingExcluded=Collections.emptySet();
  static volatile long latencyMs=-1;
  private Set<String> excluded=Collections.emptySet();
@@ -41,7 +42,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  @Override public int onStartCommand(Intent intent,int flags,int id){
   if(intent!=null&&STOP.equals(intent.getAction())){end();return START_NOT_STICKY;}
   if("starting".equals(state)||"tunnel".equals(state)||"connected".equals(state))return START_NOT_STICKY;
-  final String config=pendingConfig;pendingConfig=null;excluded=new HashSet<>(pendingExcluded);pendingExcluded=Collections.emptySet();
+  final String config=pendingConfig;pendingConfig=null;final Diagnostics.Session session=pendingDiagnostics;pendingDiagnostics=null;excluded=new HashSet<>(pendingExcluded);pendingExcluded=Collections.emptySet();
   if(config==null){state="idle";detail="اشتراک را انتخاب کنید";stopSelf();return START_NOT_STICKY;}
   stopping=false;long g=++generation;state="starting";detail="در حال راه‌اندازی هسته";
   startForeground(17,notification(detail));
@@ -52,7 +53,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
      if(!setupDone){
       File base=new File(getFilesDir(),"core");File work=new File(base,"work");File temp=new File(getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
       go.Seq.setContext(getApplicationContext());
-      SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.9");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
+      SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.10");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
      }
     }
     Libbox.checkConfig(config);
@@ -60,7 +61,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
     server=Libbox.newCommandServer(this,this);server.start();server.startOrReloadService(config,new OverrideOptions());
     if(stopping||g!=generation)return;
     if(tun==null)throw new IOException("TUN unavailable");
-    started=SystemClock.elapsedRealtime();status("tunnel","تونل برقرار؛ بررسی اینترنت…");
+    diagnostics=session;started=SystemClock.elapsedRealtime();status("tunnel","تونل برقرار؛ بررسی اینترنت…");
     verifier.execute(()->verifyLoop(g));
    }catch(Throwable e){if(!stopping&&g==generation){state="error";detail="راه‌اندازی ناموفق؛ کانفیگ یا شبکه را بررسی کنید";closeCore();stopForeground(true);stopSelf();}}
   });
@@ -85,7 +86,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   if(stopping)return;stopping=true;generation++;pendingConfig=null;state="stopping";detail="در حال قطع اتصال";
   worker.execute(()->{closeCore();state="idle";detail="متصل نیست";stopForeground(true);stopSelf();});
  }
- private void closeCore(){started=0;latencyMs=-1;
+ private void closeCore(){diagnostics=null;started=0;latencyMs=-1;
   CommandServer s=server;server=null;if(s!=null){try{s.closeService();}catch(Throwable ignored){}try{s.close();}catch(Throwable ignored){}}
   ParcelFileDescriptor p=tun;tun=null;if(p!=null)try{p.close();}catch(IOException ignored){}
   closeMonitor();

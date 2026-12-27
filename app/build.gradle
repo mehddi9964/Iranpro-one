@@ -6,8 +6,19 @@ android {
   applicationId 'ir.pro.iranpro.beta'
   minSdk 26
   targetSdk 34
-  versionCode 9
-  versionName '1.0.0-beta.9'
+  versionCode 10
+  versionName '1.0.0-beta.10'
+ }
+ if (System.getenv('IRANPRO_KEYSTORE_FILE')) {
+  signingConfigs {
+   betaStable {
+    storeFile file(System.getenv('IRANPRO_KEYSTORE_FILE'))
+    storePassword System.getenv('IRANPRO_STORE_PASSWORD')
+    keyAlias System.getenv('IRANPRO_KEY_ALIAS')
+    keyPassword System.getenv('IRANPRO_KEY_PASSWORD')
+   }
+  }
+  buildTypes { debug { signingConfig signingConfigs.betaStable } }
  }
  packaging { jniLibs { useLegacyPackaging true } }
  testOptions { unitTests.includeAndroidResources = true }
