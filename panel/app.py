@@ -1,0 +1,103 @@
+import os, io, json, time, secrets, uuid, threading
+from collections import defaultdict,deque
+from flask import Flask, request, session, redirect, abort, render_template, flash, send_file, url_for
+from werkzeug.security import check_password_hash
+from store import Store
+from connections import PanelError
+
+def create_app(store, password_hash, secret, secure=False):
+    app=Flask(__name__);app.secret_key=secret
+    app.config.update(MAX_CONTENT_LENGTH=9*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Strict',SESSION_COOKIE_SECURE=secure,PERMANENT_SESSION_LIFETIME=1800)
+    failures=defaultdict(deque);lock=threading.Lock()
+    def csrf():
+        if not secrets.compare_digest(session.get('csrf',''),request.form.get('csrf','')) or not session.get('csrf'):abort(403)
+    @app.before_request
+    def guard():
+        if request.endpoint not in ('login','static') and not session.get('admin'):return redirect(url_for('login'))
+        if request.method=='POST':csrf()
+    @app.after_request
+    def headers(r):
+        r.headers['Cache-Control']='no-store'
+        r.headers['X-Content-Type-Options']='nosniff'
+        r.headers['X-Frame-Options']='DENY'
+        r.headers['Referrer-Policy']='no-referrer'
+        r.headers['Content-Security-Policy']="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:"
+        return r
+    @app.route('/login',methods=['GET','POST'])
+    def login():
+        session.setdefault('csrf',secrets.token_urlsafe(32))
+        if request.method=='POST':
+            key=request.remote_addr or 'local';now=time.monotonic()
+            with lock:
+                q=failures[key]
+                while q and now-q[0]>300:q.popleft()
+                if len(q)>=5:return render_template('login.html',error='چند دقیقه دیگر دوباره تلاش کنید.'),429
+                q.append(now)
+            if check_password_hash(password_hash,request.form.get('password','')):
+                with lock:failures.pop(key,None)
+                session.clear();session.update(admin=True,csrf=secrets.token_urlsafe(32));session.permanent=True;return redirect('/')
+            return render_template('login.html',error='رمز نامعتبر است.'),401
+        return render_template('login.html')
+    @app.post('/logout')
+    def logout():session.clear();return redirect('/login')
+    @app.get('/')
+    def dashboard():
+        page=request.args.get('page','overview')
+        if page not in ('overview','panels','plans','receipts','configs','audit'):page='overview'
+        data={t:store.list(t) for t in ('panels','plans','receipts','configs','audit')}
+        edit=None
+        if request.args.get('edit') and page in ('panels','plans'):
+            edit=next((x for x in data[page] if str(x['id'])==request.args['edit']),None)
+        return render_template('dashboard.html',page=page,data=data,edit=edit,op_id=str(uuid.uuid4()))
+    @app.post('/action')
+    def action():
+        f=request.form;op=f.get('op');page=f.get('page','overview')
+        actor='web'
+        try:
+            if op=='panel.save':
+                old=store.panel(f['id']) if f.get('id') else {}
+                tier=f['tier']; credential=(json.dumps({'username':f['username'],'password':f['password']}) if f.get('username') and f.get('password') else '') if tier=='Elite' else f.get('api_key','')
+                store.add_panel(f['name'],tier,f.get('url') or old.get('url',''),credential or old.get('credential',''),f.get('template') or old.get('sub_template',''),actor,f.get('id'))
+                flash('پنل ذخیره شد.')
+            elif op=='panel.test':
+                result=store.test(f['id']);flash('اتصال API تأیید شد.')
+                if 'inbounds' in result:flash('Inbound: '+', '.join(str(x['id'])+' '+x['protocol']+' '+x['remark'] for x in result['inbounds'][:30]))
+            elif op=='plan.save':store.add_plan(f['name'],f['tier'],f['price'],f['gb'],f['days'],f['panel_id'],actor,f.get('id'));flash('پلن ذخیره شد.')
+            elif op in ('panel.delete','plan.delete'):store.delete('panels' if op=='panel.delete' else 'plans',f['id'],actor);flash('حذف شد.')
+            elif op=='receipt.add':
+                file=request.files.get('receipt');data=file.read(8*1024*1024+1) if file and file.filename else None
+                store.receipt(f['reference'],data,file.mimetype if data else None,actor);flash('رسید ثبت شد.')
+            elif op in ('receipt.approved','receipt.rejected'):store.receipt_status(f['id'],op.split('.')[1],actor);flash('وضعیت رسید ثبت شد.')
+            elif op=='config.manual':store.manual(f['name'],f['tier'],f['link'],actor);flash('کانفیگ ثبت شد.')
+            elif op=='config.create':
+                if f.get('plan'):
+                    plan=next((p for p in store.list('plans') if str(p['id'])==f['plan']),None)
+                    if not plan:raise ValueError('پلن پیدا نشد.')
+                    panel_id,gb,days=plan['panel_id'],plan['gb'],plan['days']
+                else:panel_id,gb,days=f['panel_id'],f['gb'],f['days']
+                i,status=store.create(f['name'],panel_id,gb,days,f.get('inbound'),f['op_id'],actor)
+                flash('اشتراک #'+str(i)+' — '+{'created':'ساخته شد؛ لینک در فهرست موجود است.','failed':'پنل درخواست را رد کرد.','uncertain':'نتیجه نامشخص؛ پیش از تکرار پنل را بررسی کنید.'}[status])
+            else:abort(400)
+        except (ValueError,PanelError) as e:flash(str(e),'error')
+        except Exception:flash('عملیات انجام نشد. اطلاعات ورودی را بررسی کنید.','error')
+        return redirect(url_for('dashboard',page=page))
+    @app.get('/receipt/<int:id>')
+    def receipt_file(id):
+        try:data,mime=store.receipt_file(id)
+        except ValueError:abort(404)
+        return send_file(io.BytesIO(data),mimetype=mime,as_attachment=True,download_name='receipt-'+str(id)+{'image/png':'.png','image/jpeg':'.jpg','application/pdf':'.pdf'}[mime])
+    @app.get('/config/<int:id>')
+    def config_link(id):
+        try:link=store.link(id)
+        except ValueError:abort(404)
+        return render_template('link.html',link=link)
+    return app
+
+if __name__=='__main__':
+    from waitress import serve
+    from bot import Bot
+    store=Store(os.environ['DB'],os.environ['DATA_KEY'].encode())
+    app=create_app(store,os.environ['ADMIN_HASH'],os.environ['SESSION_KEY'],os.getenv('SECURE_COOKIE')=='1')
+    token=os.getenv('BOT_TOKEN','');admins={int(x) for x in os.getenv('BOT_ADMINS','').split(',') if x.strip()}
+    if token and admins:threading.Thread(target=Bot(store,token,admins).run,daemon=True).start()
+    serve(app,host='127.0.0.1',port=int(os.getenv('PORT','8081')),threads=6)

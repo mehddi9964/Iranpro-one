@@ -1,0 +1,132 @@
+import os, sqlite3, uuid, datetime
+from contextlib import contextmanager
+from cryptography.fernet import Fernet
+from connections import https_url, template_url, limits, Adapter, Indeterminate, PanelError
+
+class Store:
+    def __init__(self,path,key):
+        self.path=path;self.crypto=Fernet(key)
+        with self.db() as d:
+            d.executescript("""
+            CREATE TABLE IF NOT EXISTS panels(id INTEGER PRIMARY KEY,name TEXT NOT NULL,tier TEXT NOT NULL CHECK(tier IN('Eco','Elite')),url BLOB NOT NULL,credential BLOB NOT NULL,sub_template BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY,name TEXT NOT NULL,tier TEXT NOT NULL,price INTEGER NOT NULL CHECK(price>=0),gb REAL NOT NULL CHECK(gb>0),days INTEGER NOT NULL CHECK(days>0),panel_id INTEGER NOT NULL REFERENCES panels(id) ON DELETE RESTRICT);
+            CREATE TABLE IF NOT EXISTS receipts(id INTEGER PRIMARY KEY,reference TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','approved','rejected')),file BLOB,mime TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS configs(id INTEGER PRIMARY KEY,name TEXT NOT NULL,tier TEXT NOT NULL,panel_id INTEGER REFERENCES panels(id) ON DELETE RESTRICT,gb REAL,days INTEGER,client_id TEXT,link BLOB,status TEXT NOT NULL,op_id TEXT UNIQUE,created TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+            """)
+        os.chmod(path,0o600)
+    @contextmanager
+    def db(self):
+        d=sqlite3.connect(self.path,timeout=10);d.row_factory=sqlite3.Row;d.execute('PRAGMA foreign_keys=ON')
+        try:
+            with d: yield d
+        finally:d.close()
+    def enc(self,s):return self.crypto.encrypt(s.encode() if isinstance(s,str) else s)
+    def dec(self,s):return self.crypto.decrypt(s).decode()
+    def audit(self,d,actor,action,detail):d.execute('INSERT INTO audit(actor,action,detail) VALUES(?,?,?)',(actor,action,str(detail)))
+    def list(self,table):
+        if table not in ('panels','plans','receipts','configs','audit'):raise ValueError('نام جدول نامعتبر است.')
+        cols={'panels':'id,name,tier','plans':'*','receipts':'id,reference,status,mime,created','configs':'id,name,tier,panel_id,gb,days,client_id,status,created','audit':'*'}[table]
+        with self.db() as d:return [dict(r) for r in d.execute('SELECT '+cols+' FROM '+table+' ORDER BY id DESC LIMIT 200')]
+    def panel(self,i):
+        with self.db() as d:r=d.execute('SELECT * FROM panels WHERE id=?',(int(i),)).fetchone()
+        if not r:raise ValueError('پنل یافت نشد.')
+        v=dict(r)
+        for k in ('url','credential','sub_template'):v[k]=self.dec(v[k])
+        return v
+    def add_panel(self,name,tier,url,credential,template,actor='web',id=None):
+        name=validate_name(name)
+        if tier not in ('Eco','Elite'):raise ValueError('نوع سرویس نامعتبر است.')
+        url=https_url(url);template=template_url(template,tier)
+        if not credential or len(credential)>4096:raise ValueError('اطلاعات ورود نامعتبر است.')
+        if tier=='Elite':
+            import json
+            try:a=json.loads(credential)
+            except ValueError:raise ValueError('اطلاعات ثنایی باید با نام کاربری و رمز ثبت شود.') from None
+            if not isinstance(a,dict) or not a.get('username') or not a.get('password'):raise ValueError('اطلاعات ورود ثنایی ناقص است.')
+        with self.db() as d:
+            vals=(name,tier,self.enc(url),self.enc(credential),self.enc(template))
+            if id:
+                old=d.execute('SELECT tier FROM panels WHERE id=?',(int(id),)).fetchone()
+                if not old:raise ValueError('پنل یافت نشد.')
+                if old['tier']!=tier:raise ValueError('نوع سرویس پنل موجود قابل تغییر نیست.')
+                d.execute('UPDATE panels SET name=?,tier=?,url=?,credential=?,sub_template=? WHERE id=?',vals+(int(id),));i=int(id)
+            else:i=d.execute('INSERT INTO panels(name,tier,url,credential,sub_template) VALUES(?,?,?,?,?)',vals).lastrowid
+            self.audit(d,actor,'panel.save',i)
+        return i
+    def add_plan(self,name,tier,price,gb,days,panel_id,actor='web',id=None):
+        name=validate_name(name);gb,days=limits(gb,days);price=int(price)
+        if price<0 or price>10**12:raise ValueError('قیمت نامعتبر است.')
+        if self.panel(panel_id)['tier']!=tier:raise ValueError('نوع سرویس و پنل یکسان نیست.')
+        with self.db() as d:
+            vals=(name,tier,price,gb,days,int(panel_id))
+            if id:
+                cur=d.execute('UPDATE plans SET name=?,tier=?,price=?,gb=?,days=?,panel_id=? WHERE id=?',vals+(int(id),))
+                if not cur.rowcount:raise ValueError('پلن یافت نشد.')
+                i=int(id)
+            else:i=d.execute('INSERT INTO plans(name,tier,price,gb,days,panel_id) VALUES(?,?,?,?,?,?)',vals).lastrowid
+            self.audit(d,actor,'plan.save',i)
+        return i
+    def delete(self,table,id,actor):
+        if table not in ('plans','panels'):raise ValueError('حذف مجاز نیست.')
+        try:
+            with self.db() as d:
+                if not d.execute('DELETE FROM '+table+' WHERE id=?',(int(id),)).rowcount:raise ValueError('مورد یافت نشد.')
+                self.audit(d,actor,table+'.delete',id)
+        except sqlite3.IntegrityError:raise ValueError('پنل به پلن یا اشتراک مرتبط است؛ ابتدا وابستگی را بررسی کنید.') from None
+    def receipt(self,reference,data,mime,actor):
+        reference=validate_name(reference)
+        if data:validate_receipt(data,mime)
+        with self.db() as d:
+            i=d.execute('INSERT INTO receipts(reference,file,mime) VALUES(?,?,?)',(reference,self.enc(data) if data else None,mime if data else None)).lastrowid
+            self.audit(d,actor,'receipt.add',i);return i
+    def receipt_file(self,id):
+        with self.db() as d:r=d.execute('SELECT file,mime FROM receipts WHERE id=?',(int(id),)).fetchone()
+        if not r or not r['file']:raise ValueError('فایل رسید موجود نیست.')
+        return self.crypto.decrypt(r['file']),r['mime']
+    def receipt_status(self,id,status,actor):
+        if status not in ('approved','rejected'):raise ValueError('وضعیت نامعتبر است.')
+        with self.db() as d:
+            if not d.execute('UPDATE receipts SET status=? WHERE id=? AND status=\'pending\'',(status,int(id))).rowcount:raise ValueError('رسید یافت نشد یا قبلاً بررسی شده است.')
+            self.audit(d,actor,'receipt.'+status,id)
+    def manual(self,name,tier,link,actor):
+        name=validate_name(name);link=link.strip()
+        if tier not in ('Eco','Elite') or not (1<=len(link)<=65536) or not link.startswith(('https://','vless://','vmess://','trojan://','ss://','hysteria2://','hy2://','tuic://')):raise ValueError('لینک کانفیگ نامعتبر است.')
+        with self.db() as d:
+            i=d.execute('INSERT INTO configs(name,tier,link,status) VALUES(?,?,?,?)',(name,tier,self.enc(link),'manual')).lastrowid
+            self.audit(d,actor,'config.manual',i);return i
+    def create(self,name,panel_id,gb,days,inbound,op_id,actor,adapter=Adapter):
+        name=validate_name(name);gb,days=limits(gb,days);panel=self.panel(panel_id);op_id=str(uuid.UUID(op_id));identity=str(uuid.uuid4())
+        if panel['tier']=='Elite' and (not inbound or int(inbound)<=0):raise ValueError('شناسه inbound لازم است.')
+        with self.db() as d:
+            try:i=d.execute('INSERT INTO configs(name,tier,panel_id,gb,days,client_id,status,op_id) VALUES(?,?,?,?,?,?,?,?)',(name,panel['tier'],int(panel_id),gb,days,identity,'creating',op_id)).lastrowid
+            except sqlite3.IntegrityError:raise ValueError('این درخواست قبلاً ثبت شده؛ وضعیت را در اشتراک‌ها بررسی کنید.') from None
+        try:
+            res=adapter(panel).create(name,gb,days,inbound,identity)
+            status='created';link=self.enc(res['subscription'])
+        except Indeterminate:status='uncertain';link=None
+        except PanelError:status='failed';link=None
+        except Exception:status='uncertain';link=None
+        with self.db() as d:
+            d.execute('UPDATE configs SET status=?,link=? WHERE id=?',(status,link,i));self.audit(d,actor,'config.'+status,i)
+        return i,status
+    def link(self,id):
+        with self.db() as d:r=d.execute('SELECT link FROM configs WHERE id=?',(int(id),)).fetchone()
+        if not r or not r['link']:raise ValueError('لینک موجود نیست.')
+        return self.dec(r['link'])
+    def test(self,id,adapter=Adapter):return adapter(self.panel(id)).test()
+    def get_meta(self,key,default):
+        with self.db() as d:r=d.execute('SELECT value FROM meta WHERE key=?',(key,)).fetchone()
+        return r['value'] if r else default
+    def set_meta(self,key,value):
+        with self.db() as d:d.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(value)))
+
+def validate_name(value):
+    value=str(value).strip()
+    if not value or len(value)>120 or any(ord(c)<32 for c in value):raise ValueError('نام یا شناسه نامعتبر است.')
+    return value
+
+def validate_receipt(data,mime):
+    signatures={'image/jpeg':b'\xff\xd8\xff','image/png':b'\x89PNG\r\n\x1a\n','application/pdf':b'%PDF-'}
+    if mime not in signatures or not data.startswith(signatures[mime]) or len(data)>8*1024*1024:raise ValueError('فایل رسید باید JPEG، PNG یا PDF و حداکثر ۸ مگابایت باشد.')

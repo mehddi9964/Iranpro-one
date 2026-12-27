@@ -1,0 +1,40 @@
+name: IranPro Panel V3
+on:
+  push:
+    branches: [panel-v3-candidate, main]
+    paths: ['panel/**', '.github/workflows/panel.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install -r panel/requirements.txt
+      - name: Validate source and installer
+        run: |
+          cd panel
+          python -m py_compile *.py tests/*.py
+          bash -n install.sh
+          python -m unittest discover -s tests -v
+      - name: Package verified panel
+        run: |
+          mkdir -p /tmp/iranpro-panel
+          cp panel/{app.py,bot.py,store.py,connections.py,requirements.txt,install.sh,README.md} /tmp/iranpro-panel/
+          cp -r panel/templates panel/static panel/tests /tmp/iranpro-panel/
+          find /tmp/iranpro-panel -type d -name __pycache__ -prune -exec rm -rf {} +
+          tar -C /tmp -czf IranPro-One-Panel-v3.tar.gz iranpro-panel
+          sha256sum IranPro-One-Panel-v3.tar.gz > IranPro-One-Panel-v3.tar.gz.sha256
+          tar -tzf IranPro-One-Panel-v3.tar.gz
+      - name: Publish V3 separately from APK releases
+        if: github.ref == 'refs/heads/panel-v3-candidate'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create panel-v3.0.0 IranPro-One-Panel-v3.tar.gz IranPro-One-Panel-v3.tar.gz.sha256 --target "$GITHUB_SHA" --latest=false --title "IranPro One Panel & Bot V3" --notes "Independent admin panel and private Telegram bot, encrypted local credentials, strict API response validation, receipt upload and approval, manual subscription provisioning, responsive Persian interface. Mock API and Flask tests passed; no production VPS or real panel tested. Install with panel/install.sh."
+          gh release view panel-v3.0.0 --json url,assets
