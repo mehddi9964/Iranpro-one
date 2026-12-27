@@ -1,7 +1,7 @@
-name: IranPro Panel V3.1.1
+name: IranPro Panel V3.2
 on:
   push:
-    branches: [panel-v311-candidate, main]
+    branches: [beta12-candidate, main]
     paths: ['panel/**', '.github/workflows/panel.yml']
   workflow_dispatch:
 permissions:
@@ -31,13 +31,13 @@ jobs:
           cp panel/{app.py,bot.py,store.py,connections.py,requirements.txt,install.sh,update.sh,setup-domain.sh,README.md} /tmp/iranpro-panel/
           cp -r panel/templates panel/static panel/tests /tmp/iranpro-panel/
           find /tmp/iranpro-panel -type d -name __pycache__ -prune -exec rm -rf {} +
-          tar -C /tmp -czf IranPro-One-Panel-v3.1.1.tar.gz iranpro-panel
-          sha256sum IranPro-One-Panel-v3.1.1.tar.gz > IranPro-One-Panel-v3.1.1.tar.gz.sha256
-          tar -tzf IranPro-One-Panel-v3.1.1.tar.gz
-      - name: Publish V3.1.1 separately from APK releases
-        if: github.ref == 'refs/heads/panel-v311-candidate'
+          tar -C /tmp -czf IranPro-One-Panel-v3.2.tar.gz iranpro-panel
+          sha256sum IranPro-One-Panel-v3.2.tar.gz > IranPro-One-Panel-v3.2.tar.gz.sha256
+          tar -tzf IranPro-One-Panel-v3.2.tar.gz
+      - name: Publish V3.2 separately from APK releases
+        if: github.ref == 'refs/heads/beta12-candidate'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create panel-v3.1.1 IranPro-One-Panel-v3.1.1.tar.gz IranPro-One-Panel-v3.1.1.tar.gz.sha256 --target "$GITHUB_SHA" --latest=false --title "IranPro One Panel & Bot V3.1.1" --notes "Separate Elite (3x-ui) and Eco (Hiddify) settings, forms, lists and connection tests. Retains V3.1 user lifecycle operations. Web and private Telegram admin bot. Mock API and Flask tests passed; real panel credentials required for production verification. Upgrade existing V3 with panel/update.sh; preserves configuration and data."
-          gh release view panel-v3.1.1 --json url,assets
+          gh release create panel-v3.2.0 IranPro-One-Panel-v3.2.tar.gz IranPro-One-Panel-v3.2.tar.gz.sha256 --target "$GITHUB_SHA" --latest=false --title "IranPro One Panel & Bot V3.2" --notes "Live app catalog and receipt orders with authenticated order status and manual approval/provisioning. Retains V3.1 user lifecycle operations. Web and private Telegram admin bot. Mock API and Flask tests passed; real panel credentials required for production verification. Upgrade existing V3 with panel/update.sh; preserves configuration and data."
+          gh release view panel-v3.2.0 --json url,assets

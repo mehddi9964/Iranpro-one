@@ -140,6 +140,31 @@ class PanelTest(unittest.TestCase):
   self.assertEqual(self.store.panel(self.elite)['tier'],'Elite')
   c.post('/action',data=dict(form,id='',tier='Elite',name='wrong tier',url='https://panel.example/admin',template='https://sub.example/{uuid}',api_key='test'))
   self.assertEqual(len(self.store.list('panels')),2)
+ def test_app_sales_lifecycle(self):
+  import io
+  plan=self.store.add_plan('Eco live','Eco',125000,25,30,self.eco)
+  app=create_app(self.store,generate_password_hash('safe-test-password'),'test-secret');app.testing=True;c=app.test_client()
+  catalog=c.get('/api/v1/plans').get_json()['plans'];self.assertEqual(catalog,[{'id':plan,'name':'Eco live','tier':'Eco','price':125000,'gb':25.0,'days':30}])
+  self.assertNotIn('panel_id',catalog[0])
+  oid,token=str(uuid.uuid4()),str(uuid.uuid4())
+  def send(price=125000):
+   return c.post('/api/v1/orders',data={'id':oid,'token':token,'plan_id':str(plan),'price':str(price),'customer':'customer','receipt':(io.BytesIO(b'%PDF-test'),'receipt.pdf')})
+  self.assertEqual(send(1).status_code,400);self.assertEqual(send().status_code,201);self.assertEqual(send().status_code,201)
+  self.assertEqual(len(self.store.order_list()),1);self.assertEqual(len(self.store.list('receipts')),1)
+  self.assertEqual(c.get('/api/v1/orders/'+oid).status_code,404)
+  self.assertEqual(c.get('/api/v1/orders/'+oid,headers={'Authorization':'Bearer '+str(uuid.uuid4())}).status_code,404)
+  headers={'Authorization':'Bearer '+token};self.assertEqual(c.get('/api/v1/orders/'+oid,headers=headers).get_json()['status'],'pending')
+  with self.assertRaises(ValueError):self.store.receipt_status(self.store.order_list()[0]['receipt_id'],'approved','test')
+  class Fake:
+   def __init__(self,p):pass
+   def create(self,*a):return {'subscription':'https://example.com/sub/test'}
+  self.assertEqual(self.store.order_decide(oid,'approve',None,'test',Fake),'fulfilled')
+  out=c.get('/api/v1/orders/'+oid,headers=headers).get_json();self.assertEqual(out['subscription'],'https://example.com/sub/test')
+  with self.assertRaises(ValueError):self.store.order_decide(oid,'approve',None,'test',Fake)
+  self.assertEqual(len(self.store.list('configs')),1)
+  self.assertEqual(c.get('/?page=orders').status_code,302)
+  with c.session_transaction() as s:s.update(admin=True,csrf='test')
+  self.assertIn(b'Eco live',c.get('/?page=orders').data)
  def test_bot_rejects_non_admin(self):
   from bot import Bot
   b=Bot(self.store,'fake',{123});b.send=Mock()

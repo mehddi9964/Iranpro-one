@@ -32,7 +32,7 @@ public class MobileTest {
     a.profiles=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19838#Alpha\nss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19840#Beta");
     a.quota.total=500L<<30;a.quota.download=123L<<30;a.quota.upload=15L<<30;
     for(int page=0;page<8;page++){
-     context=Arrays.toString(s)+" page="+page;a.go(page);ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
+     context=Arrays.toString(s)+" page="+page;if(page==5||page==6){a.catalogBusy=true;a.salePlan=new JSONObject("{\"id\":1,\"name\":\"Test plan\",\"tier\":\"Eco\",\"price\":1000,\"gb\":20,\"days\":30}");a.catalog=new JSONArray().put(a.salePlan);}a.go(page);ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
      root.measure(View.MeasureSpec.makeMeasureSpec(s[0],View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(s[1]-64,View.MeasureSpec.EXACTLY));
      root.layout(0,0,s[0],s[1]-64);check(root);assertTrue(((ViewGroup)root).getChildAt(0).getHeight()>80);
     }

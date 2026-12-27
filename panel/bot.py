@@ -2,7 +2,7 @@
 import time, uuid, requests
 from connections import PanelError
 
-MENU=[['پنل‌ها','پلن‌ها'],['ساخت اشتراک','کانفیگ دستی'],['رسیدها','ثبت رسید'],['کاربران پنل','گزارش عملیات'],['راهنما']]
+MENU=[['پنل‌ها','پلن‌ها'],['ساخت اشتراک','کانفیگ دستی'],['رسیدها','ثبت رسید'],['سفارش‌های اپ'],['کاربران پنل','گزارش عملیات'],['راهنما']]
 class Bot:
     def __init__(self,store,token,admins):
         self.store=store;self.token=token;self.admins=admins;self.state={};self.http=requests.Session();self.http.trust_env=False
@@ -61,6 +61,9 @@ class Bot:
                 i,status=self.store.create(name,panel,gb,days,inbound,str(uuid.uuid4()),actor);msg=f'اشتراک #{i}: {status}'
                 if status=='created':msg+='\n'+self.store.link(i)
                 elif status=='uncertain':msg+='\nقبل از تکرار در پنل بررسی کنید.'
+            elif action=='order.approve':
+                oid,*rest=parts;msg='وضعیت سفارش: '+self.store.order_decide(oid,'approve',rest[0] if rest else None,actor)
+            elif action=='order.reject':msg='وضعیت سفارش: '+self.store.order_decide(text,'reject',None,actor)
             elif action=='config.manual':
                 name,tier,link=parts;msg='کانفیگ ثبت شد: #'+str(self.store.manual(name,tier,link,actor))
             elif action=='user.list':
@@ -86,11 +89,13 @@ class Bot:
                 msg='برای مشاهده فایل رسید #'+str(int(text))+' وارد وب‌پنل شوید.'
             else:raise ValueError('عملیات نامعتبر.')
             self.send(chat,msg);return
-        actions={'فهرست کاربران':('user.list','شناسه پنل را ارسال کنید.'),'مصرف کاربر':('user.usage','شناسه پنل | email یا UUID | inbound (برای API جدید و Eco خالی)'),'تمدید و افزایش حجم':('user.adjust','شناسه پنل | email یا UUID | inbound (اختیاری) | GB اضافه | روز اضافه'),'حذف کاربر':('user.delete','شناسه پنل | email یا UUID | inbound (اختیاری) | DELETE'),'تست پنل':('panel.test','شناسه پنل را ارسال کنید.'),'حذف پنل':('panel.delete','شناسه پنل را برای حذف ارسال کنید.'),'پلن جدید':('plan.add','نام | Eco یا Elite | قیمت تومان | حجم GB | روز | شناسه پنل'),'ویرایش پلن':('plan.edit','شناسه پلن | نام | Eco یا Elite | قیمت | حجم | روز | شناسه پنل'),'حذف پلن':('plan.delete','شناسه پلن را ارسال کنید.'),'ساخت اشتراک':('config.create','نام | شناسه پنل | حجم GB | روز | inbound (برای Eco خالی)'),'کانفیگ دستی':('config.manual','نام | Eco یا Elite | لینک'),'ثبت رسید':('receipt.add','تصویر یا PDF رسید را با شماره سفارش در توضیح ارسال کنید.'),'تأیید رسید':('receipt.approved','شناسه رسید را ارسال کنید.'),'رد رسید':('receipt.rejected','شناسه رسید را ارسال کنید.'),'مشاهده رسید':('receipt.view','شناسه رسید را ارسال کنید.')}
+        actions={'تأیید سفارش اپ':('order.approve','شناسه سفارش | inbound (فقط Elite)؛ ابتدا رسید را در وب بررسی کنید.'),'رد سفارش اپ':('order.reject','شناسه سفارش را ارسال کنید.'),'فهرست کاربران':('user.list','شناسه پنل را ارسال کنید.'),'مصرف کاربر':('user.usage','شناسه پنل | email یا UUID | inbound (برای API جدید و Eco خالی)'),'تمدید و افزایش حجم':('user.adjust','شناسه پنل | email یا UUID | inbound (اختیاری) | GB اضافه | روز اضافه'),'حذف کاربر':('user.delete','شناسه پنل | email یا UUID | inbound (اختیاری) | DELETE'),'تست پنل':('panel.test','شناسه پنل را ارسال کنید.'),'حذف پنل':('panel.delete','شناسه پنل را برای حذف ارسال کنید.'),'پلن جدید':('plan.add','نام | Eco یا Elite | قیمت تومان | حجم GB | روز | شناسه پنل'),'ویرایش پلن':('plan.edit','شناسه پلن | نام | Eco یا Elite | قیمت | حجم | روز | شناسه پنل'),'حذف پلن':('plan.delete','شناسه پلن را ارسال کنید.'),'ساخت اشتراک':('config.create','نام | شناسه پنل | حجم GB | روز | inbound (برای Eco خالی)'),'کانفیگ دستی':('config.manual','نام | Eco یا Elite | لینک'),'ثبت رسید':('receipt.add','تصویر یا PDF رسید را با شماره سفارش در توضیح ارسال کنید.'),'تأیید رسید':('receipt.approved','شناسه رسید را ارسال کنید.'),'رد رسید':('receipt.rejected','شناسه رسید را ارسال کنید.'),'مشاهده رسید':('receipt.view','شناسه رسید را ارسال کنید.')}
         if text in actions:self.pending(chat,*actions[text]);return
         if text=='کاربران پنل':self.send(chat,self.rows('panels') or 'پنلی ثبت نشده.',[['فهرست کاربران','مصرف کاربر'],['تمدید و افزایش حجم','حذف کاربر'],['راهنما']])
         elif text=='پنل‌ها':self.send(chat,self.rows('panels') or 'پنلی ثبت نشده.',[['تست پنل','حذف پنل'],['راهنما']])
         elif text=='پلن‌ها':self.send(chat,self.rows('plans') or 'پلنی ثبت نشده.',[['پلن جدید','ویرایش پلن','حذف پلن'],['راهنما']])
+        elif text=='سفارش‌های اپ':
+            rows=self.store.order_list();self.send(chat,'\n'.join(f"{r['id']} | {r['customer']} | {r['plan_name']} | {r['price']} تومان | {r['status']} | رسید #{r['receipt_id']}" for r in rows[:20]) or 'سفارشی وجود ندارد.',[['تأیید سفارش اپ','رد سفارش اپ'],['راهنما']])
         elif text=='رسیدها':self.send(chat,self.rows('receipts') or 'رسیدی ثبت نشده.',[['تأیید رسید','رد رسید','مشاهده رسید'],['راهنما']])
         elif text=='گزارش عملیات':self.send(chat,self.rows('audit') or 'عملیاتی ثبت نشده.')
         else:self.send(chat,'از دکمه‌های مدیریت استفاده کنید.')

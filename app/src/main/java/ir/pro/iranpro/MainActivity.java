@@ -36,9 +36,9 @@ public final class MainActivity extends Activity {
  LinearLayout content; TextView status,caption,connectButton,powerButton,serverLabel,subLabel;
  boolean busy=false,destroyed=false; String oldState="";
  final Runnable ticker=new Runnable(){public void run(){if(destroyed)return;updateStatus();ui.postDelayed(this,800);}};
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);getWindow().setStatusBarColor(NAVY);getWindow().setNavigationBarColor(NAVY);liveEnabled=getPreferences(0).getBoolean("livePing",true);load();tab=profiles.isEmpty()&&!active()?4:0;if(b!=null){tab=b.getInt("tab",tab);sort=b.getInt("sort",0);plan=b.getInt("plan",3);elite=b.getBoolean("elite");receipt=b.getParcelable("receipt");draft=b.getString("draft","");}render();}
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);getWindow().setStatusBarColor(NAVY);getWindow().setNavigationBarColor(NAVY);liveEnabled=getPreferences(0).getBoolean("livePing",true);load();tab=profiles.isEmpty()&&!active()?4:0;if(b!=null){tab=b.getInt("tab",tab);sort=b.getInt("sort",0);plan=b.getInt("plan",3);elite=b.getBoolean("elite");receipt=b.getParcelable("receipt");draft=b.getString("draft","");String chosen=b.getString("salesPlan","");try{if(!chosen.isEmpty())salePlan=new JSONObject(chosen);}catch(Exception ignored){}customer=b.getString("customer","");}render();if(tab==5)refreshCatalog();}
  String draft=""; EditText supportField;
- @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);b.putInt("sort",sort);b.putInt("plan",plan);b.putBoolean("elite",elite);b.putParcelable("receipt",receipt);b.putString("draft",supportField==null?draft:supportField.getText().toString());}
+ @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);b.putInt("sort",sort);b.putInt("plan",plan);b.putBoolean("elite",elite);b.putParcelable("receipt",receipt);b.putString("draft",supportField==null?draft:supportField.getText().toString());b.putString("salesPlan",salePlan==null?"":salePlan.toString());b.putString("customer",customerField==null?customer:customerField.getText().toString());}
  int width(){return getResources().getConfiguration().screenWidthDp;}
  boolean compact(){return width()<360||getResources().getConfiguration().fontScale>1.18f;}
  LinearLayout adaptive(){return compact()?col():row();}
@@ -169,7 +169,7 @@ public final class MainActivity extends Activity {
   if(profiles.isEmpty()){importDialog();return;}if(busy||testing||liveInFlight)return;
   Intent permission=VpnService.prepare(this);if(permission!=null)startActivityForResult(permission,42);else startVPN();
  }
- @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==70&&result==RESULT_OK&&data!=null&&data.getData()!=null){receipt=data.getData();render();return;}if(request==42){if(result==RESULT_OK)startVPN();else toast("اجازه VPN داده نشد");}}
+ @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==70&&result==RESULT_OK&&data!=null&&data.getData()!=null){if(customerField!=null)customer=customerField.getText().toString();receipt=data.getData();render();return;}if(request==42){if(result==RESULT_OK)startVPN();else toast("اجازه VPN داده نشد");}}
  private void startVPN(){
   try{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!getPreferences(0).getBoolean("asked",false)){getPreferences(0).edit().putBoolean("asked",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},2);}SharedPreferences pref=getPreferences(0);String base=Profiles.config(profiles,selected,pref.getBoolean("lan",false),pref.getBoolean("google",false),pref.getInt("mtu",1400),pref.getInt("minutes",5),pref.getBoolean("iran",false));
   Diagnostics.Session session=Diagnostics.Session.create(profiles.size(),SystemClock.elapsedRealtime());IranVpnService.pendingConfig=Diagnostics.config(base,profiles,selected,session);IranVpnService.pendingDiagnostics=session;IranVpnService.pendingExcluded=new HashSet<>(pref.getStringSet("excluded",Collections.emptySet()));startForegroundService(new Intent(this,IranVpnService.class));toast("در حال راه‌اندازی هسته VPN…");}catch(Exception e){IranVpnService.pendingConfig=null;IranVpnService.pendingDiagnostics=null;toast("ساخت تنظیمات اتصال ناموفق بود");}
@@ -182,7 +182,7 @@ public final class MainActivity extends Activity {
  String[] tabs={"خانه","کانفیگ‌ها","مصرف","پشتیبانی","حساب"};
  int[] destinations={0,7,1,2,3};
  int[] icons={R.drawable.house,R.drawable.link,R.drawable.stats,R.drawable.chat,R.drawable.user};
- void go(int n){tab=n;render();}
+ void go(int n){tab=n;render();if(n==5)refreshCatalog();}
  @Override public void onBackPressed(){if(tab==6){go(5);return;}if(tab!=0&&tab!=4){go(profiles.isEmpty()&&!active()?4:0);return;}super.onBackPressed();}
  TextView mid(String text,int size,int tint,boolean bold){TextView v=t(text,size,tint,bold);v.setGravity(Gravity.CENTER);return v;}
  void weighted(LinearLayout l,View v){if(l.getOrientation()==LinearLayout.VERTICAL){add(l,v);return;}l.addView(v,new LinearLayout.LayoutParams(0,-2,1));}
@@ -344,23 +344,71 @@ public final class MainActivity extends Activity {
   TextView mark=mid(chosen?"✓  انتخاب شده":"انتخاب",12,chosen?NAVY:MUTED,true);mark.setBackground(bg(chosen?color:PANEL2,14,0));mark.setPadding(0,dp(7),0,dp(7));add(c,mark);
   c.setOnClickListener(v->{press(c);elite=vip;receipt=null;render();});weighted(row,c);
  }
+ JSONArray catalog=new JSONArray();JSONObject salePlan;boolean catalogBusy=false,salesBusy=false;String catalogError="",customer="";EditText customerField;
+ void refreshCatalog(){
+  if(catalogBusy)return;catalogBusy=true;catalogError="";if(tab==5)render();
+  worker.execute(()->{try{JSONArray fresh=SalesApi.plans();ui.post(()->{if(destroyed)return;catalog=fresh;catalogBusy=false;if(tab==5)render();});}
+  catch(Exception e){ui.post(()->{if(destroyed)return;catalogBusy=false;catalogError="دریافت پلن‌ها ناموفق بود. اینترنت و نسخه پنل را بررسی کنید.";catalog=new JSONArray();if(tab==5)render();});}});
+ }
+ String planDetails(JSONObject p){return fa(p.optString("gb")+" GB  •  "+p.optInt("days")+" روز  •  "+p.optLong("price")+" تومان");}
  void buy(){
   LinearLayout p=page("خرید اشتراک");LinearLayout r=adaptive();choice(r,false);gap(r,10);choice(r,true);add(p,r);
-  space(p,21);add(p,t("مدت زمان اشتراک",16,WHITE,true));space(p,12);LinearLayout times=row();
-  for(int n:new int[]{12,6,3,1}){TextView b=button(fa(""+n)+" ماه",n==plan,()->{plan=n;receipt=null;render();});b.setPadding(dp(2),dp(9),dp(2),dp(9));b.setTextSize(13);if(n==3&&compact()){add(p,times);space(p,6);times=row();}if(times.getChildCount()>0)gap(times,6);weighted(times,b);}
-  add(p,times);space(p,18);LinearLayout bill=card(p,PANEL,18);add(bill,t("قیمت نهایی",13,MUTED,false));add(bill,t("استعلام از فروش ایران‌پرو",16,MINT,true));space(p,15);add(p,button("ادامه و بررسی سفارش",true,()->go(6)));space(p,10);add(p,button("کانال رسمی ایران‌پرو",false,this::openChannel));
+  space(p,14);add(p,button(catalogBusy?"در حال دریافت پلن‌ها…":"تازه‌سازی پلن‌ها",false,this::refreshCatalog));space(p,10);
+  if(!catalogError.isEmpty())add(p,t(catalogError,14,GOLD,false));
+  int found=0;
+  for(int i=0;i<catalog.length();i++){JSONObject item=catalog.optJSONObject(i);if(item==null||!item.optString("tier").equals(elite?"Elite":"Eco"))continue;found++;
+   LinearLayout c=card(p,PANEL,18);add(c,t(item.optString("name"),18,WHITE,true));space(c,8);add(c,t(planDetails(item),15,CYAN,true));space(c,10);
+   add(c,button("انتخاب و ثبت سفارش",true,()->{salePlan=item;receipt=null;customer="";go(6);}));
+  }
+  if(found==0&&!catalogBusy&&catalogError.isEmpty())add(p,t("پلنی برای این سرویس ثبت نشده است.",14,MUTED,false));
+  space(p,10);add(p,button("پیگیری سفارش‌های من",false,this::showOrders));space(p,10);add(p,button("کانال رسمی ایران‌پرو",false,this::openChannel));
+ }
+ JSONArray savedOrders(){try{return new JSONArray(getPreferences(0).getString("salesOrders","[]"));}catch(Exception e){return new JSONArray();}}
+ void saveOrder(JSONObject order)throws Exception{
+  JSONArray arr=savedOrders();JSONArray next=new JSONArray();next.put(order);for(int i=0;i<arr.length()&&next.length()<50;i++){JSONObject x=arr.optJSONObject(i);if(x!=null&&!x.optString("id").equals(order.optString("id")))next.put(x);}
+  if(!getPreferences(0).edit().putString("salesOrders",next.toString()).commit())throw new IOException("Order storage");
+ }
+ void showOrders(){
+  JSONArray arr=savedOrders();if(arr.length()==0){toast("هنوز سفارشی ثبت نشده است.");return;}
+  String[] labels=new String[arr.length()];for(int i=0;i<labels.length;i++)labels[i]=arr.optJSONObject(i).optString("name")+" • "+arr.optJSONObject(i).optString("id").substring(0,8);
+  new AlertDialog.Builder(this).setTitle("سفارش‌های من").setItems(labels,(d,w)->checkOrder(arr.optJSONObject(w))).setNegativeButton("بستن",null).show();
+ }
+ void checkOrder(JSONObject local){
+  if(salesBusy)return;salesBusy=true;toast("در حال پیگیری سفارش…");
+  worker.execute(()->{try{JSONObject o=SalesApi.status(local.getString("id"),local.getString("token"));ui.post(()->{if(destroyed)return;salesBusy=false;String st=o.optString("status");String label=st.equals("fulfilled")?"اشتراک صادر شد":st.equals("pending")?"در انتظار بررسی رسید":st.equals("rejected")?"رد شده":st.equals("processing")?"در حال صدور":"نیازمند بررسی پشتیبانی";
+    AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(label).setMessage(o.optString("plan_name")+"\n"+planDetails(o)+"\nشماره سفارش: "+local.optString("id")).setNegativeButton("بستن",null);
+    if(st.equals("fulfilled")&&!o.optString("subscription").isEmpty())dialog.setPositiveButton("افزودن اشتراک",(d,w)->{if(active()||busy||testing||liveInFlight){toast("ابتدا اتصال را قطع کنید");return;}importData(o.optString("subscription"),false);});
+    dialog.show();
+   });}catch(Exception e){ui.post(()->{if(destroyed)return;salesBusy=false;toast("وضعیت سفارش دریافت نشد؛ اگر ثبت ناموفق بوده از صفحه سفارش دوباره تلاش کنید.");});}});
+ }
+ void submitOrder(){
+  if(salesBusy||salePlan==null||receipt==null)return;
+  customer=customerField.getText().toString().trim();if(customer.isEmpty()||customer.length()>120){toast("نام را وارد کنید");return;}
+  final JSONObject chosen=salePlan;final Uri file=receipt;final String name=customer;final JSONObject order=new JSONObject();
+  try{
+   // Preserve the request identifier across retries, even after an uncertain network response.
+   String draftId=getPreferences(0).getString("salesDraftId",""),draftToken=getPreferences(0).getString("salesDraftToken",""),draftPlan=getPreferences(0).getString("salesDraftPlan","");
+   if(!draftPlan.equals(chosen.optString("id"))||draftId.isEmpty()||draftToken.isEmpty()){draftId=UUID.randomUUID().toString();draftToken=UUID.randomUUID().toString();}
+   order.put("id",draftId);order.put("token",draftToken);order.put("name",chosen.optString("name"));saveOrder(order);
+   if(!getPreferences(0).edit().putString("salesDraftId",draftId).putString("salesDraftToken",draftToken).putString("salesDraftPlan",chosen.optString("id")).commit())throw new IOException("Draft storage");
+  }catch(Exception e){toast("ذخیره شماره سفارش ممکن نشد");return;}
+  salesBusy=true;render();
+  worker.execute(()->{try{
+   String mime=getContentResolver().getType(file);if(mime==null)throw new IOException("MIME");
+   InputStream input=getContentResolver().openInputStream(file);if(input==null)throw new IOException("File");
+   byte[] data=SalesApi.read(input,SalesApi.MAX_RECEIPT);SalesApi.submit(order.getString("id"),order.getString("token"),chosen,name,data,mime);
+   getPreferences(0).edit().remove("salesDraftId").remove("salesDraftToken").remove("salesDraftPlan").commit();
+   ui.post(()->{if(destroyed)return;salesBusy=false;receipt=null;go(5);toast("سفارش ثبت شد؛ منتظر تأیید مدیر باشید.");});
+  }catch(Exception e){ui.post(()->{if(destroyed)return;salesBusy=false;if(tab==6)render();toast("ارسال تأیید نشد؛ رسید و قیمت را بررسی کنید یا با همان سفارش دوباره تلاش کنید.");});}});
  }
  void checkout(){
-  LinearLayout p=page("سفارش و پرداخت");LinearLayout bill=card(p,PANEL,19);
-  add(bill,t("سرویس انتخابی",13,MUTED,false));add(bill,t(product()+"  •  "+term(),18,MINT,true));space(bill,15);
-  add(bill,t("پرداخت آنلاین فعال نیست. مبلغ و شماره کارت را پیش از پرداخت از فروشنده رسمی بگیرید.",14,WHITE,false));space(bill,12);
-  add(bill,button("ارسال درخواست قیمت",true,()->share("سلام، لطفاً قیمت و روش خرید اشتراک "+product()+" "+term()+" را اعلام کنید.",null)));space(bill,9);add(bill,button("کانال رسمی ایران‌پرو",false,this::openChannel));space(p,15);
-  LinearLayout c=card(p,PANEL,19);add(c,t("رسید پرداخت",17,WHITE,true));space(c,9);
-  add(c,t("اگر قبلاً پرداخت کرده‌اید، رسید را فقط برای پشتیبانی تأییدشده بفرستید. برنامه رسید را روی سرور ذخیره نمی‌کند.",13,MUTED,false));space(c,12);
-  add(c,button(receipt==null?"انتخاب تصویر یا PDF":"تغییر فایل انتخاب‌شده",false,()->{
-   Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png","image/webp","application/pdf"});
-   try{startActivityForResult(pick,70);}catch(Exception e){toast("انتخاب فایل ممکن نیست");}
-  }));
-  if(receipt!=null){space(c,10);add(c,button("انتخاب گیرنده و ارسال رسید",true,()->share("رسید "+product()+" • "+term(),receipt)));space(c,9);add(c,button("حذف پیوست",false,()->{receipt=null;render();}));}
+  LinearLayout p=page("سفارش و پرداخت");if(salePlan==null){add(p,button("انتخاب پلن",true,()->go(5)));return;}
+  LinearLayout bill=card(p,PANEL,19);add(bill,t(salePlan.optString("name"),18,MINT,true));add(bill,t(planDetails(salePlan),15,WHITE,true));space(bill,12);
+  add(bill,t("پرداخت آنلاین فعال نیست. شماره کارت و مبلغ را از فروشنده رسمی دریافت کنید و پس از پرداخت رسید را ثبت کنید.",14,MUTED,false));space(bill,10);add(bill,button("کانال رسمی ایران‌پرو",false,this::openChannel));
+  LinearLayout c=card(p,PANEL,19);add(c,t("نام و رسید پرداخت",17,WHITE,true));customerField=new EditText(this);customerField.setSingleLine(true);customerField.setHint("نام مشتری");customerField.setTextColor(WHITE);customerField.setHintTextColor(MUTED);customerField.setText(customer);add(c,customerField);space(c,9);
+  add(c,t("تصویر JPEG یا PNG یا PDF تا ۸ مگابایت؛ رسید به مدیر پنل ارسال می‌شود.",13,MUTED,false));space(c,10);
+  add(c,button(receipt==null?"انتخاب رسید":"تغییر رسید",false,()->{customer=customerField.getText().toString();Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png","application/pdf"});try{startActivityForResult(pick,70);}catch(Exception e){toast("انتخاب فایل ممکن نیست");}}));
+  if(receipt!=null){space(c,10);add(c,button(salesBusy?"در حال ارسال…":"ثبت سفارش و ارسال رسید",true,this::submitOrder));}
+  space(c,10);add(c,button("پیگیری سفارش‌های من",false,this::showOrders));
  }
 }

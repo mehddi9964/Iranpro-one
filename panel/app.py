@@ -1,6 +1,6 @@
 import os, io, json, time, secrets, uuid, threading
 from collections import defaultdict,deque
-from flask import Flask, request, session, redirect, abort, render_template, flash, send_file, url_for
+from flask import Flask, request, session, redirect, abort, render_template, flash, send_file, url_for, jsonify
 from werkzeug.security import check_password_hash
 from store import Store
 from connections import PanelError
@@ -15,6 +15,7 @@ def create_app(store, password_hash, secret, secure=False):
         if not secrets.compare_digest(session.get('csrf',''),request.form.get('csrf','')) or not session.get('csrf'):abort(403)
     @app.before_request
     def guard():
+        if request.endpoint in ('api_plans','api_order_create','api_order_status'):return
         if request.endpoint not in ('login','static','health') and not session.get('admin'):return redirect(url_for('login'))
         if request.method=='POST':csrf()
     @app.after_request
@@ -26,7 +27,7 @@ def create_app(store, password_hash, secret, secure=False):
         r.headers['Content-Security-Policy']="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:"
         return r
     @app.get('/healthz')
-    def health():return 'iranpro-panel-v3.1.1'
+    def health():return 'iranpro-panel-v3.2'
     @app.route('/login',methods=['GET','POST'])
     def login():
         session.setdefault('csrf',secrets.token_urlsafe(32))
@@ -47,8 +48,9 @@ def create_app(store, password_hash, secret, secure=False):
     @app.get('/')
     def dashboard():
         page=request.args.get('page','overview')
-        if page not in ('overview','panels','plans','receipts','configs','audit',*PANEL_PAGES):page='overview'
+        if page not in ('overview','panels','plans','receipts','configs','audit','orders',*PANEL_PAGES):page='overview'
         data={t:store.list(t) for t in ('panels','plans','receipts','configs','audit')}
+        data['orders']=store.order_list() if page=='orders' else []
         edit=None
         if request.args.get('edit'):
             if page=='panels':
@@ -83,6 +85,8 @@ def create_app(store, password_hash, secret, secure=False):
                 if 'inbounds' in result:flash('Inbound: '+', '.join(str(x['id'])+' '+x['protocol']+' '+x['remark'] for x in result['inbounds'][:30]))
             elif op=='plan.save':store.add_plan(f['name'],f['tier'],f['price'],f['gb'],f['days'],f['panel_id'],actor,f.get('id'));flash('پلن ذخیره شد.')
             elif op in ('panel.delete','plan.delete'):store.delete('panels' if op=='panel.delete' else 'plans',f['id'],actor);flash('حذف شد.')
+            elif op=='order.decide':
+                status=store.order_decide(f['id'],f['decision'],f.get('inbound'),actor);flash('وضعیت سفارش: '+status)
             elif op=='receipt.add':
                 file=request.files.get('receipt');data=file.read(8*1024*1024+1) if file and file.filename else None
                 store.receipt(f['reference'],data,file.mimetype if data else None,actor);flash('رسید ثبت شد.')
@@ -100,6 +104,20 @@ def create_app(store, password_hash, secret, secure=False):
         except (ValueError,PanelError) as e:flash(str(e),'error')
         except Exception:flash('عملیات انجام نشد. اطلاعات ورودی را بررسی کنید.','error')
         return redirect(url_for('dashboard',page=page))
+    @app.get('/api/v1/plans')
+    def api_plans():return jsonify(version=1,plans=store.catalog())
+    @app.post('/api/v1/orders')
+    def api_order_create():
+        try:
+            f=request.form;file=request.files.get('receipt')
+            if not file:raise ValueError('رسید الزامی است.')
+            oid=store.order_create(f['id'],f['token'],f['plan_id'],f['price'],f['customer'],file.read(8*1024*1024+1),file.mimetype)
+            return jsonify(id=oid,status='submitted'),201
+        except (ValueError,KeyError,TypeError):return jsonify(error='receipt_or_plan_invalid'),400
+    @app.get('/api/v1/orders/<oid>')
+    def api_order_status(oid):
+        try:return jsonify(store.order_status(oid,request.headers.get('Authorization','').removeprefix('Bearer ')))
+        except (ValueError,TypeError):return jsonify(error='not_found'),404
     @app.get('/users')
     def users():
         panel_id=request.args.get('panel_id');panels=store.list('panels');rows=[];selected=None;error=None

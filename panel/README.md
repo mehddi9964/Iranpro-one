@@ -1,11 +1,11 @@
-# IranPro One Panel & Bot — V3.1.1
+# IranPro One Panel & Bot — V3.2
 
-مدیریت خصوصی IranPro Eco (Hiddify Manager API v2) و IranPro Elite (3x-ui). مستقل از اپ Android و بدون تغییر APK.
+مدیریت خصوصی IranPro Eco (Hiddify Manager API v2) و IranPro Elite (3x-ui). همگام با اپ Android Beta 12 از طریق API فروش.
 
 ## ارتقا از V3 (بدون نصب مجدد)
 
 ```bash
-curl -fL https://raw.githubusercontent.com/mehddi9964/Iranpro-one/panel-v3.1.1/panel/update.sh -o update-iranpro.sh && sudo bash update-iranpro.sh
+curl -fL https://raw.githubusercontent.com/mehddi9964/Iranpro-one/panel-v3.2.0/panel/update.sh -o update-iranpro.sh && sudo bash update-iranpro.sh
 ```
 
 فایل انتشار SHA256 بررسی می‌شود؛ پیش از تغییر از تنظیمات، دیتابیس و کد در /root پشتیبان خصوصی تهیه می‌شود. در صورت شکست بررسی سلامت، کد قبلی برمی‌گردد (مهاجرت دیتابیس فقط افزودنی است). HTTPS، دامنه، رمز، توکن ربات و داده‌ها تغییر نمی‌کنند.
@@ -42,7 +42,7 @@ ssh -L 8081:127.0.0.1:8081 root@YOUR_SERVER_IP
 - ساخت اشتراک با شناسه پایدار ثبت می‌شود. پس از خطای زمانی/نتیجه نامشخص تکرار خودکار وجود ندارد؛ وضعیت را در پنل بررسی کنید.
 - لینک از قالب مدیریتی تولید می‌شود و در اپ قابل وارد کردن است، اما تا آزمون واقعی اشتراک و سرور، معتبر بودن لینک تضمین نیست.
 - ربات برای مدیران خصوصی است. تعریف و ویرایش رمز پنل در وب فقط؛ اطلاعات محرمانه را در Telegram نفرستید. ربات برای مدیریت پلن، تست پنل، ایجاد دستی اشتراک، ثبت/تأیید رسید و گزارش است. فایل رسید از وب قابل دانلود است. تأیید رسید به صورت دستی است و اشتراک خودکار صادر نمی‌شود.
-- پنل مشتری، پرداخت آنلاین، وب‌هوک خرید و API اختصاصی اپ در این نسخه وجود ندارد.
+- API عمومی فقط خواندن پلن و ثبت/پیگیری سفارش با توکن خصوصی را ارائه می‌دهد. پرداخت آنلاین وجود ندارد؛ رسید پس از تأیید مدیر به صدور اشتراک منجر می‌شود. در ثنایی، مدیر inbound را انتخاب می‌کند.
 
 وضعیت سرویس: `systemctl status iranpro-panel`؛ گزارش: `journalctl -u iranpro-panel -n 50 --no-pager`.
 

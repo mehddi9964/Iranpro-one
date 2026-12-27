@@ -1,4 +1,4 @@
-import os, sqlite3, uuid, datetime
+import os, sqlite3, uuid, datetime, hashlib, secrets
 from contextlib import contextmanager
 from cryptography.fernet import Fernet
 from connections import https_url, template_url, limits, adjustment, Adapter, Indeterminate, PanelError, email_for
@@ -13,6 +13,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS receipts(id INTEGER PRIMARY KEY,reference TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','approved','rejected')),file BLOB,mime TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS configs(id INTEGER PRIMARY KEY,name TEXT NOT NULL,tier TEXT NOT NULL,panel_id INTEGER REFERENCES panels(id) ON DELETE RESTRICT,gb REAL,days INTEGER,client_id TEXT,link BLOB,status TEXT NOT NULL,op_id TEXT UNIQUE,created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS app_orders(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL,plan_id INTEGER NOT NULL,plan_name TEXT NOT NULL,tier TEXT NOT NULL,price INTEGER NOT NULL,gb REAL NOT NULL,days INTEGER NOT NULL,panel_id INTEGER NOT NULL REFERENCES panels(id) ON DELETE RESTRICT,customer TEXT NOT NULL,receipt_id INTEGER NOT NULL REFERENCES receipts(id),status TEXT NOT NULL DEFAULT 'pending',config_id INTEGER REFERENCES configs(id),created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS remote_ops(op_id TEXT PRIMARY KEY,panel_id INTEGER NOT NULL,remote_ref TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
             """)
@@ -96,6 +97,7 @@ class Store:
     def receipt_status(self,id,status,actor):
         if status not in ('approved','rejected'):raise ValueError('وضعیت نامعتبر است.')
         with self.db() as d:
+            if d.execute('SELECT 1 FROM app_orders WHERE receipt_id=?',(int(id),)).fetchone():raise ValueError('رسید سفارش اپ را از منوی سفارش‌ها بررسی کنید.')
             if not d.execute('UPDATE receipts SET status=? WHERE id=? AND status=\'pending\'',(status,int(id))).rowcount:raise ValueError('رسید یافت نشد یا قبلاً بررسی شده است.')
             self.audit(d,actor,'receipt.'+status,id)
     def manual(self,name,tier,link,actor):
@@ -151,6 +153,51 @@ class Store:
                 if inbound:d.execute("UPDATE configs SET status='deleted' WHERE panel_id=? AND remote_ref=? AND (remote_inbound=? OR remote_inbound IS NULL)",(int(panel_id),ref,int(inbound)))
                 else:d.execute("UPDATE configs SET status='deleted' WHERE panel_id=? AND remote_ref=?",(int(panel_id),ref))
         return status,message
+    def catalog(self):
+        with self.db() as d:return [dict(r) for r in d.execute("SELECT id,name,tier,price,gb,days FROM plans ORDER BY tier,price,id LIMIT 500")]
+    def order_create(self,oid,token,plan_id,price,name,data,mime):
+        oid=str(uuid.UUID(oid));token=str(uuid.UUID(token));name=validate_name(name);validate_receipt(data,mime)
+        digest=hashlib.sha256(token.encode()).hexdigest()
+        with self.db() as d:
+            d.execute('BEGIN IMMEDIATE')
+            old=d.execute('SELECT token_hash FROM app_orders WHERE id=?',(oid,)).fetchone()
+            if old:
+                if not secrets.compare_digest(old['token_hash'],digest):raise ValueError('سفارش نامعتبر است.')
+                return oid
+            p=d.execute('SELECT * FROM plans WHERE id=?',(int(plan_id),)).fetchone()
+            if not p or int(price)!=p['price']:raise ValueError('پلن یا قیمت تغییر کرده است؛ فهرست را تازه کنید.')
+            if d.execute("SELECT count(*) FROM app_orders WHERE created>datetime('now','-1 hour')").fetchone()[0]>=60:raise ValueError('ظرفیت ثبت سفارش موقتاً پر است.')
+            receipt=d.execute('INSERT INTO receipts(reference,file,mime) VALUES(?,?,?)',('App '+oid,self.enc(data),mime)).lastrowid
+            d.execute('INSERT INTO app_orders(id,token_hash,plan_id,plan_name,tier,price,gb,days,panel_id,customer,receipt_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(oid,digest,p['id'],p['name'],p['tier'],p['price'],p['gb'],p['days'],p['panel_id'],name,receipt))
+            self.audit(d,'app','order.create',oid)
+        return oid
+    def order_list(self):
+        with self.db() as d:return [dict(r) for r in d.execute('SELECT id,plan_name,tier,price,gb,days,customer,receipt_id,status,config_id,created FROM app_orders ORDER BY created DESC LIMIT 200')]
+    def order_status(self,oid,token):
+        oid=str(uuid.UUID(oid));token=str(uuid.UUID(token));digest=hashlib.sha256(token.encode()).hexdigest()
+        with self.db() as d:r=d.execute('SELECT * FROM app_orders WHERE id=?',(oid,)).fetchone()
+        if not r or not secrets.compare_digest(r['token_hash'],digest):raise ValueError('سفارش یافت نشد.')
+        result={k:r[k] for k in ('id','plan_name','tier','price','gb','days','status')}
+        if r['status']=='fulfilled' and r['config_id']:result['subscription']=self.link(r['config_id'])
+        return result
+    def order_decide(self,oid,decision,inbound,actor,adapter=Adapter):
+        oid=str(uuid.UUID(oid))
+        if decision not in ('approve','reject'):raise ValueError('عملیات نامعتبر.')
+        with self.db() as d:
+            d.execute('BEGIN IMMEDIATE')
+            r=d.execute('SELECT * FROM app_orders WHERE id=?',(oid,)).fetchone()
+            if not r or r['status']!='pending':raise ValueError('سفارش در انتظار نیست؛ وضعیت را بررسی کنید.')
+            if decision=='approve' and r['tier']=='Elite' and (not inbound or int(inbound)<=0):raise ValueError('شناسه inbound ثنایی لازم است.')
+            d.execute('UPDATE app_orders SET status=? WHERE id=?',('processing' if decision=='approve' else 'rejected',oid))
+            d.execute('UPDATE receipts SET status=? WHERE id=?',('approved' if decision=='approve' else 'rejected',r['receipt_id']))
+            self.audit(d,actor,'order.'+decision,oid)
+        if decision=='reject':return 'rejected'
+        try:
+            cid,status=self.create(r['customer'],r['panel_id'],r['gb'],r['days'],inbound,oid,actor,adapter)
+            status={'created':'fulfilled','failed':'failed','uncertain':'uncertain'}[status]
+        except Exception:cid=None;status='uncertain'
+        with self.db() as d:d.execute('UPDATE app_orders SET status=?,config_id=? WHERE id=?',(status,cid,oid));self.audit(d,actor,'order.'+status,oid)
+        return status
     def get_meta(self,key,default):
         with self.db() as d:r=d.execute('SELECT value FROM meta WHERE key=?',(key,)).fetchone()
         return r['value'] if r else default
