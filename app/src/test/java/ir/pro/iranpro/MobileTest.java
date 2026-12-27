@@ -1,0 +1,53 @@
+package ir.pro.iranpro;
+import static org.junit.Assert.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.*;
+import android.view.*;
+import android.widget.*;
+import java.nio.file.*;
+import java.util.*;
+import org.json.*;
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=34)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class MobileTest {
+ void check(View v){
+  if(v instanceof TextView){TextView t=(TextView)v;
+   assertTrue("zero width "+t.getText(),t.getWidth()>0);
+   if(t.getLayout()!=null && !(v instanceof EditText))assertTrue("clipped "+t.getText(),t.getLayout().getHeight()<=t.getHeight()+1);
+  }
+  if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){
+   View c=g.getChildAt(i);if(c.getVisibility()!=View.VISIBLE)continue;
+   assertTrue("outside "+g.getWidth()+" child "+c,c.getLeft()>=-1&&c.getRight()<=g.getWidth()+1);check(c);
+  }}
+ }
+ @Test public void screens() throws Exception {
+  for(int[] s:new int[][]{{320,568,100},{360,640,100},{393,852,100},{430,932,130},{320,568,180},{800,360,100},{640,320,150}}){
+   RuntimeEnvironment.setQualifiers("w"+s[0]+"dp-h"+s[1]+"dp-"+(s[0]>s[1]?"land":"port")+"-mdpi");
+   RuntimeEnvironment.setFontScale(s[2]/100f);
+   try(org.robolectric.android.controller.ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+    MainActivity a=ctl.get();assertEquals(s[0],a.width());
+    a.quota.total=500L<<30;a.quota.download=123L<<30;a.quota.upload=15L<<30;
+    for(int page=0;page<7;page++){
+     a.go(page);ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
+     root.measure(View.MeasureSpec.makeMeasureSpec(s[0],View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(s[1]-64,View.MeasureSpec.EXACTLY));
+     root.layout(0,0,s[0],s[1]-64);check(root);assertTrue(((ViewGroup)root).getChildAt(0).getHeight()>80);
+    }
+    a.go(0);for(String state:new String[]{"starting","tunnel","connected","stopping","idle","error"}){
+      IranVpnService.state=state;a.updateStatus();assertEquals(state.equals("connected"),a.signal.getText().toString().equals("متصل"));
+    }IranVpnService.state="idle";
+   }
+  }
+  assertEquals("connected",IranVpnService.verifiedState(204));
+  for(int code:new int[]{-1,200,302,500})assertEquals("tunnel",IranVpnService.verifiedState(code));
+ }
+ @Test public void profiles()throws Exception{
+  Path dir=Paths.get("build/fixture");Files.createDirectories(dir);
+  Smoke.main(new String[]{dir.toString()});
+  ArrayList<Profiles.Profile> ps=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19838");
+  JSONObject cfg=new JSONObject(Profiles.config(ps,0));
+  Files.write(dir.resolve("out.json"),cfg.getJSONArray("outbounds").getJSONObject(0).toString().getBytes("UTF-8"));
+ }
+}

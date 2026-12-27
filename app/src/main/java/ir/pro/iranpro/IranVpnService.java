@@ -49,7 +49,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
      if(!setupDone){
       File base=new File(getFilesDir(),"core");File work=new File(base,"work");File temp=new File(getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
       go.Seq.setContext(getApplicationContext());
-      SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.3");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
+      SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.4");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
      }
     }
     Libbox.checkConfig(config);
@@ -63,15 +63,16 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   });
   return START_NOT_STICKY;
  }
+ static String verifiedState(int code){return code==204?"connected":"tunnel";}
  private void verifyLoop(long g){
   while(!stopping&&g==generation){
-   boolean ok=false;
+   int code=-1;
    try{
     Network vpn=null;for(Network n:cm.getAllNetworks()){NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)){vpn=n;break;}}
-    if(vpn!=null){HttpURLConnection c=(HttpURLConnection)vpn.openConnection(new URL("https://www.gstatic.com/generate_204"));try{c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);ok=c.getResponseCode()==204;}finally{c.disconnect();}}
+    if(vpn!=null){HttpURLConnection c=(HttpURLConnection)vpn.openConnection(new URL("https://www.gstatic.com/generate_204"));try{c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);code=c.getResponseCode();}finally{c.disconnect();}}
    }catch(Exception ignored){}
    if(g!=generation||stopping)return;
-   status(ok?"connected":"tunnel",ok?"متصل • اینترنت تأیید شد":"تونل فعال • اینترنت تأیید نشده");
+   status(verifiedState(code),code==204?"متصل • اینترنت تأیید شد":"تونل فعال • اینترنت تأیید نشده");
    try{Thread.sleep(30000);}catch(InterruptedException e){return;}
   }
  }
