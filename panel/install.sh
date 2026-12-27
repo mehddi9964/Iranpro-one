@@ -10,7 +10,7 @@ apt-get install -y python3 python3-venv ca-certificates curl
 if [[ ! -f "$SRC/app.py" || ! -f "$SRC/requirements.txt" ]]; then
   TMP="$(mktemp -d)"
   trap 'rm -rf "$TMP"' EXIT
-  BASE=https://github.com/mehddi9964/Iranpro-one/releases/download/panel-v3.0.0
+  BASE=https://github.com/mehddi9964/Iranpro-one/releases/download/panel-v3.0.1
   curl --proto '=https' --tlsv1.2 -fsSL "$BASE/IranPro-One-Panel-v3.tar.gz" -o "$TMP/IranPro-One-Panel-v3.tar.gz"
   curl --proto '=https' --tlsv1.2 -fsSL "$BASE/IranPro-One-Panel-v3.tar.gz.sha256" -o "$TMP/IranPro-One-Panel-v3.tar.gz.sha256"
   (cd "$TMP" && sha256sum -c IranPro-One-Panel-v3.tar.gz.sha256)
@@ -30,9 +30,9 @@ if [[ ! -f "$DIR/.env" ]]; then
 import os,sys,getpass,secrets
 from werkzeug.security import generate_password_hash
 from cryptography.fernet import Fernet
-with open('/dev/tty','r+') as tty:
+with open('/dev/tty','r') as tty_in, open('/dev/tty','w') as tty:
     def ask(prompt,default=''):
-        tty.write(prompt);tty.flush();return tty.readline().strip() or default
+        tty.write(prompt);tty.flush();return tty_in.readline().strip() or default
     while True:
         pw=getpass.getpass('Admin password (at least 12 characters): ',stream=tty)
         if len(pw)>=12:break
@@ -41,6 +41,7 @@ with open('/dev/tty','r+') as tty:
     ids=ask('Telegram admin numeric IDs, comma separated (optional): ')
     port=ask('Local web port [8081]: ','8081')
     if not port.isdecimal() or not 1024<=int(port)<=65535:raise SystemExit('Invalid port')
+    if not token:ids=''
     if token and (not ids or not all(i.strip().isdigit() and int(i)>0 for i in ids.split(','))):raise SystemExit('Invalid Telegram IDs')
     if token and not __import__('re').fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token):raise SystemExit('Invalid bot token')
     values={'ADMIN_HASH':generate_password_hash(pw),'SESSION_KEY':secrets.token_hex(32),'DATA_KEY':Fernet.generate_key().decode(),'BOT_TOKEN':token,'BOT_ADMINS':ids,'PORT':port,'DB':'/opt/iranpro-panel/data/panel.db','SECURE_COOKIE':'0'}
@@ -74,11 +75,11 @@ ReadWritePaths=/opt/iranpro-panel/data
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
-systemctl enable --now "$SERVICE"
+systemctl enable "$SERVICE"
 systemctl restart "$SERVICE"
 PORT="$(sed -n 's/^PORT="\([0-9]*\)"$/\1/p' "$DIR/.env")"
 for i in {1..15}; do
-  if curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$PORT/login" >/dev/null; then
+  if [[ "$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$PORT/healthz" 2>/dev/null || true)" == "iranpro-panel-v3" ]] && systemctl is-active --quiet "$SERVICE"; then
     echo "IranPro Panel installed. Web is private on 127.0.0.1:$PORT."
     echo "SSH tunnel: ssh -L $PORT:127.0.0.1:$PORT root@YOUR_SERVER_IP"
     echo "Then open http://127.0.0.1:$PORT"

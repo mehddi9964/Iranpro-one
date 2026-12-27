@@ -22,6 +22,7 @@ jobs:
           python -m py_compile *.py tests/*.py
           bash -n install.sh
           python -m unittest discover -s tests -v
+          python tests/installer_prompt.py
       - name: Package verified panel
         run: |
           mkdir -p /tmp/iranpro-panel
@@ -36,5 +37,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create panel-v3.0.0 IranPro-One-Panel-v3.tar.gz IranPro-One-Panel-v3.tar.gz.sha256 --target "$GITHUB_SHA" --latest=false --title "IranPro One Panel & Bot V3" --notes "Independent admin panel and private Telegram bot, encrypted local credentials, strict API response validation, receipt upload and approval, manual subscription provisioning, responsive Persian interface. Mock API and Flask tests passed; no production VPS or real panel tested. Install with panel/install.sh."
-          gh release view panel-v3.0.0 --json url,assets
+          gh release create panel-v3.0.1 IranPro-One-Panel-v3.tar.gz IranPro-One-Panel-v3.tar.gz.sha256 --target "$GITHUB_SHA" --latest=false --title "IranPro One Panel & Bot V3.0.1" --notes "Independent admin panel and private Telegram bot, encrypted local credentials, strict API response validation, receipt upload and approval, manual subscription provisioning, responsive Persian interface. Mock API and Flask tests passed; no production VPS or real panel tested. Install with panel/install.sh."
+          gh release view panel-v3.0.1 --json url,assets

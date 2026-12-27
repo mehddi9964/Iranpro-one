@@ -13,7 +13,7 @@ def create_app(store, password_hash, secret, secure=False):
         if not secrets.compare_digest(session.get('csrf',''),request.form.get('csrf','')) or not session.get('csrf'):abort(403)
     @app.before_request
     def guard():
-        if request.endpoint not in ('login','static') and not session.get('admin'):return redirect(url_for('login'))
+        if request.endpoint not in ('login','static','health') and not session.get('admin'):return redirect(url_for('login'))
         if request.method=='POST':csrf()
     @app.after_request
     def headers(r):
@@ -23,6 +23,8 @@ def create_app(store, password_hash, secret, secure=False):
         r.headers['Referrer-Policy']='no-referrer'
         r.headers['Content-Security-Policy']="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:"
         return r
+    @app.get('/healthz')
+    def health():return 'iranpro-panel-v3'
     @app.route('/login',methods=['GET','POST'])
     def login():
         session.setdefault('csrf',secrets.token_urlsafe(32))
