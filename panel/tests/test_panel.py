@@ -118,6 +118,28 @@ class PanelTest(unittest.TestCase):
   for page in ('overview','panels','plans','configs','receipts','audit'):
    r=c.get('/?page='+page);self.assertEqual(r.status_code,200);self.assertNotIn(b'secret-eco',r.data);self.assertIn('Content-Security-Policy',r.headers)
   self.assertEqual(c.post('/action',data={'op':'receipt.approved','id':'999'}).status_code,403)
+ def test_separate_panel_settings(self):
+  app=create_app(self.store,generate_password_hash('safe-test-password'),'test-secret')
+  app.testing=True;c=app.test_client()
+  with c.session_transaction() as s:s.update(admin=True,csrf='test-csrf')
+  elite=c.get('/?page=panels-elite');eco=c.get('/?page=panels-eco')
+  self.assertEqual(elite.status_code,200);self.assertEqual(eco.status_code,200)
+  self.assertIn(b'name="elite_token"',elite.data);self.assertNotIn(b'name="api_key"',elite.data)
+  self.assertIn(b'name="api_key"',eco.data);self.assertNotIn(b'name="elite_token"',eco.data)
+  self.assertIn(b'Elite panel',elite.data);self.assertNotIn(b'Eco panel',elite.data)
+  self.assertIn(b'Eco panel',eco.data);self.assertNotIn(b'Elite panel',eco.data)
+  self.assertEqual(c.get('/?page=panels-eco&edit='+str(self.elite)).status_code,404)
+  self.assertIn('panels-elite',c.get('/?page=panels&edit='+str(self.elite)).location)
+  form={'csrf':'test-csrf','op':'panel.save','page':'panels-eco','id':self.eco,'tier':'Eco','name':'Eco updated'}
+  self.assertEqual(c.post('/action',data=form).status_code,302)
+  self.assertEqual(self.store.panel(self.eco)['name'],'Eco updated')
+  self.assertEqual(self.store.panel(self.eco)['credential'],'secret-eco')
+  c.post('/action',data=dict(form,id=self.elite,name='wrong service'))
+  self.assertEqual(self.store.panel(self.elite)['name'],'Elite panel')
+  c.post('/action',data={'csrf':'test-csrf','op':'panel.delete','page':'panels-eco','id':self.elite})
+  self.assertEqual(self.store.panel(self.elite)['tier'],'Elite')
+  c.post('/action',data=dict(form,id='',tier='Elite',name='wrong tier',url='https://panel.example/admin',template='https://sub.example/{uuid}',api_key='test'))
+  self.assertEqual(len(self.store.list('panels')),2)
  def test_bot_rejects_non_admin(self):
   from bot import Bot
   b=Bot(self.store,'fake',{123});b.send=Mock()

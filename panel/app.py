@@ -5,6 +5,8 @@ from werkzeug.security import check_password_hash
 from store import Store
 from connections import PanelError
 
+PANEL_PAGES={'panels-elite':'Elite','panels-eco':'Eco'}
+
 def create_app(store, password_hash, secret, secure=False):
     app=Flask(__name__);app.secret_key=secret
     app.config.update(MAX_CONTENT_LENGTH=9*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Strict',SESSION_COOKIE_SECURE=secure,PERMANENT_SESSION_LIFETIME=1800)
@@ -24,7 +26,7 @@ def create_app(store, password_hash, secret, secure=False):
         r.headers['Content-Security-Policy']="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:"
         return r
     @app.get('/healthz')
-    def health():return 'iranpro-panel-v3.1'
+    def health():return 'iranpro-panel-v3.1.1'
     @app.route('/login',methods=['GET','POST'])
     def login():
         session.setdefault('csrf',secrets.token_urlsafe(32))
@@ -45,20 +47,35 @@ def create_app(store, password_hash, secret, secure=False):
     @app.get('/')
     def dashboard():
         page=request.args.get('page','overview')
-        if page not in ('overview','panels','plans','receipts','configs','audit'):page='overview'
+        if page not in ('overview','panels','plans','receipts','configs','audit',*PANEL_PAGES):page='overview'
         data={t:store.list(t) for t in ('panels','plans','receipts','configs','audit')}
         edit=None
-        if request.args.get('edit') and page in ('panels','plans'):
-            edit=next((x for x in data[page] if str(x['id'])==request.args['edit']),None)
+        if request.args.get('edit'):
+            if page=='panels':
+                old=next((x for x in data['panels'] if str(x['id'])==request.args['edit']),None)
+                if old:return redirect(url_for('dashboard',page='panels-'+old['tier'].lower(),edit=old['id']))
+            elif page in PANEL_PAGES:
+                edit=next((x for x in data['panels'] if str(x['id'])==request.args['edit'] and x['tier']==PANEL_PAGES[page]),None)
+                if edit is None:abort(404)
+            elif page=='plans':
+                edit=next((x for x in data['plans'] if str(x['id'])==request.args['edit']),None)
+        if page in PANEL_PAGES:
+            data['panels']=[x for x in data['panels'] if x['tier']==PANEL_PAGES[page]]
         return render_template('dashboard.html',page=page,data=data,edit=edit,op_id=str(uuid.uuid4()))
     @app.post('/action')
     def action():
         f=request.form;op=f.get('op');page=f.get('page','overview')
         actor='web'
         try:
+            if op in ('panel.save','panel.test','panel.delete'):
+                tier=PANEL_PAGES.get(page)
+                if not tier:raise ValueError('ابتدا بخش اختصاصی پنل را انتخاب کنید.')
+                if f.get('id') and store.panel(f['id'])['tier']!=tier:raise ValueError('این پنل متعلق به سرویس دیگری است.')
             if op=='panel.save':
                 old=store.panel(f['id']) if f.get('id') else {}
-                tier=f['tier']; credential=(json.dumps({'token':f['elite_token']}) if f.get('elite_token') else json.dumps({'username':f['username'],'password':f['password']}) if f.get('username') and f.get('password') else '') if tier=='Elite' else f.get('api_key','')
+                if f.get('tier') not in (None,tier):raise ValueError('نوع سرویس با بخش انتخاب‌شده یکسان نیست.')
+                if tier=='Elite' and bool(f.get('username'))!=bool(f.get('password')) and not f.get('elite_token'):raise ValueError('نام کاربری و رمز را با هم وارد کنید.')
+                credential=(json.dumps({'token':f['elite_token']}) if f.get('elite_token') else json.dumps({'username':f['username'],'password':f['password']}) if f.get('username') and f.get('password') else '') if tier=='Elite' else f.get('api_key','')
                 store.add_panel(f['name'],tier,f.get('url') or old.get('url',''),credential or old.get('credential',''),f.get('template') or old.get('sub_template',''),actor,f.get('id'))
                 flash('پنل ذخیره شد.')
             elif op=='panel.test':

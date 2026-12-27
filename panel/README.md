@@ -1,14 +1,18 @@
-# IranPro One Panel & Bot — V3.1.0
+# IranPro One Panel & Bot — V3.1.1
 
 مدیریت خصوصی IranPro Eco (Hiddify Manager API v2) و IranPro Elite (3x-ui). مستقل از اپ Android و بدون تغییر APK.
 
 ## ارتقا از V3 (بدون نصب مجدد)
 
 ```bash
-curl -fL https://raw.githubusercontent.com/mehddi9964/Iranpro-one/panel-v3.1.0/panel/update.sh -o update-iranpro.sh && sudo bash update-iranpro.sh
+curl -fL https://raw.githubusercontent.com/mehddi9964/Iranpro-one/panel-v3.1.1/panel/update.sh -o update-iranpro.sh && sudo bash update-iranpro.sh
 ```
 
 فایل انتشار SHA256 بررسی می‌شود؛ پیش از تغییر از تنظیمات، دیتابیس و کد در /root پشتیبان خصوصی تهیه می‌شود. در صورت شکست بررسی سلامت، کد قبلی برمی‌گردد (مهاجرت دیتابیس فقط افزودنی است). HTTPS، دامنه، رمز، توکن ربات و داده‌ها تغییر نمی‌کنند.
+
+## تنظیمات مجزای پنل‌ها
+
+از منوی پنل‌ها، IranPro Elite (ثنایی) یا IranPro Eco (هیدیفای) را انتخاب کنید. فرم، فهرست، تست اتصال و ویرایش هر سرویس جداست. پنل‌ها و کاربران قبلی حفظ می‌شوند.
 
 ## مدیریت کاربران هر دو پنل
 

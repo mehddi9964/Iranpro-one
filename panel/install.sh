@@ -10,11 +10,11 @@ apt-get install -y python3 python3-venv ca-certificates curl
 if [[ ! -f "$SRC/app.py" || ! -f "$SRC/requirements.txt" ]]; then
   TMP="$(mktemp -d)"
   trap 'rm -rf "$TMP"' EXIT
-  BASE=https://github.com/mehddi9964/Iranpro-one/releases/download/panel-v3.1.0
-  curl --proto '=https' --tlsv1.2 -fsSL "$BASE/IranPro-One-Panel-v3.1.tar.gz" -o "$TMP/IranPro-One-Panel-v3.1.tar.gz"
-  curl --proto '=https' --tlsv1.2 -fsSL "$BASE/IranPro-One-Panel-v3.1.tar.gz.sha256" -o "$TMP/IranPro-One-Panel-v3.1.tar.gz.sha256"
-  (cd "$TMP" && sha256sum -c IranPro-One-Panel-v3.1.tar.gz.sha256)
-  tar -xzf "$TMP/IranPro-One-Panel-v3.1.tar.gz" -C "$TMP"
+  BASE=https://github.com/mehddi9964/Iranpro-one/releases/download/panel-v3.1.1
+  curl --proto '=https' --tlsv1.2 -fsSL "$BASE/IranPro-One-Panel-v3.1.1.tar.gz" -o "$TMP/IranPro-One-Panel-v3.1.1.tar.gz"
+  curl --proto '=https' --tlsv1.2 -fsSL "$BASE/IranPro-One-Panel-v3.1.1.tar.gz.sha256" -o "$TMP/IranPro-One-Panel-v3.1.1.tar.gz.sha256"
+  (cd "$TMP" && sha256sum -c IranPro-One-Panel-v3.1.1.tar.gz.sha256)
+  tar -xzf "$TMP/IranPro-One-Panel-v3.1.1.tar.gz" -C "$TMP"
   SRC="$TMP/iranpro-panel"
 fi
 id iranpro-panel >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin iranpro-panel
@@ -79,7 +79,7 @@ systemctl enable "$SERVICE"
 systemctl restart "$SERVICE"
 PORT="$(sed -n 's/^PORT="\([0-9]*\)"$/\1/p' "$DIR/.env")"
 for i in {1..15}; do
-  if [[ "$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$PORT/healthz" 2>/dev/null || true)" == "iranpro-panel-v3.1" ]] && systemctl is-active --quiet "$SERVICE"; then
+  if [[ "$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$PORT/healthz" 2>/dev/null || true)" == "iranpro-panel-v3.1.1" ]] && systemctl is-active --quiet "$SERVICE"; then
     echo "IranPro Panel installed. Web is private on 127.0.0.1:$PORT."
     echo "SSH tunnel: ssh -L $PORT:127.0.0.1:$PORT root@YOUR_SERVER_IP"
     echo "Then open http://127.0.0.1:$PORT"
