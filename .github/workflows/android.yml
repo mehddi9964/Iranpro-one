@@ -42,6 +42,7 @@ jobs:
       - name: Android layout and state tests
         run: gradle :app:testDebugUnitTest
       - name: Local connection simulation
+        if: always()
         run: |
           base=https://github.com/SagerNet/sing-box/releases/download/v1.14.11
           tarball=sing-box-1.14.11-linux-amd64.tar.gz

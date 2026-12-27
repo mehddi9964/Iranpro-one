@@ -13,10 +13,10 @@ import org.json.*;
 @Config(sdk=34)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class MobileTest {
- void check(View v){
+ int errors;String context; void check(View v){
   if(v instanceof TextView){TextView t=(TextView)v;
    assertTrue("zero width "+t.getText(),t.getWidth()>0);
-   if(t.getLayout()!=null && !(v instanceof EditText))assertTrue("clipped "+t.getText(),t.getLayout().getHeight()<=t.getHeight()+1);
+   if(t.getLayout()!=null && !(v instanceof EditText) && t.getLayout().getHeight()>t.getHeight()+1){errors++;System.out.println("CLIP "+context+" "+t.getText()+" "+t.getLayout().getHeight()+" vs "+t.getHeight()+" width "+t.getWidth());}
   }
   if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){
    View c=g.getChildAt(i);if(c.getVisibility()!=View.VISIBLE)continue;
@@ -31,7 +31,7 @@ public class MobileTest {
     MainActivity a=ctl.get();assertEquals(s[0],a.width());
     a.quota.total=500L<<30;a.quota.download=123L<<30;a.quota.upload=15L<<30;
     for(int page=0;page<7;page++){
-     a.go(page);ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
+     context=Arrays.toString(s)+" page="+page;a.go(page);ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
      root.measure(View.MeasureSpec.makeMeasureSpec(s[0],View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(s[1]-64,View.MeasureSpec.EXACTLY));
      root.layout(0,0,s[0],s[1]-64);check(root);assertTrue(((ViewGroup)root).getChildAt(0).getHeight()>80);
     }
@@ -40,7 +40,7 @@ public class MobileTest {
     }IranVpnService.state="idle";
    }
   }
-  assertEquals("connected",IranVpnService.verifiedState(204));
+  assertEquals(0,errors);assertEquals("connected",IranVpnService.verifiedState(204));
   for(int code:new int[]{-1,200,302,500})assertEquals("tunnel",IranVpnService.verifiedState(code));
  }
  @Test public void profiles()throws Exception{
