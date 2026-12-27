@@ -1,0 +1,12 @@
+2026-12-27
+Java compile: PASS
+D8 dex: PASS
+APK package badging: PASS (package ir.pro.iranpro, ARM64-v8a, API26+)
+Parser smoke tests: PASS (VLESS, VMess, Trojan, Shadowsocks, Base64 subscription, manual/auto, reject insecure TLS)
+sing-box 1.14.11 CLI check: PASS (one automatic and four manual configurations, synthetic values)
+Device installation, actual VPN traffic and DNS/IP leak tests: NOT RUN
+Beta 3 universal:
+QuotaTest PASS. Smoke PASS. Five sing-box config checks PASS.
+APK signature V2/V3 and signing certificate continuity with Universal Beta 2 PASS.
+Resource alignment, all four ABIs and ZIP CRC PASS.
+No physical-device installation, Android UI runtime, live VPN, or Gradle workflow test performed.

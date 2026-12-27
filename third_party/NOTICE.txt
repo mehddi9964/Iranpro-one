@@ -1,0 +1,7 @@
+IranPro One Android beta uses sing-box / libbox 1.14.11.
+Core source: SagerNet/sing-box commit dd41fd809165ededc39f55d8017713cc7a223b30.
+https://github.com/SagerNet/sing-box/tree/dd41fd809165ededc39f55d8017713cc7a223b30
+Community binary build: https://github.com/singbox-libbox/libbox-android/releases/tag/1.14.11
+libbox.aar SHA-256 a2b8e49ed9d1ac456dad1f0351fb00b6d0c5fc7472a275838481f21c42c571d2
+The exact upstream source tarball and binary-build recipe tarball are included in the companion source archive.
+Core and integrated app distributed under GPL-3.0-or-later; see SING_BOX_LICENSE.
