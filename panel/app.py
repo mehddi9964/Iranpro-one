@@ -27,7 +27,7 @@ def create_app(store, password_hash, secret, secure=False):
         r.headers['Content-Security-Policy']="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:"
         return r
     @app.get('/healthz')
-    def health():return 'iranpro-panel-v3.2.1'
+    def health():return 'iranpro-panel-v3.2.2'
     @app.route('/login',methods=['GET','POST'])
     def login():
         session.setdefault('csrf',secrets.token_urlsafe(32))

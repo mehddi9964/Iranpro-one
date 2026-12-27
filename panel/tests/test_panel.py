@@ -179,6 +179,34 @@ class PanelTest(unittest.TestCase):
   self.assertEqual(send(1).status_code,201)
   self.assertEqual(len(self.store.order_list()),1)
   self.assertEqual(self.store.receipt_file(self.store.order_list()[0]['receipt_id'])[0],raw)
+ def test_telegram_receipt_buttons(self):
+  from bot import Bot
+  plan=self.store.add_plan('Eco live','Eco',1000,10,30,self.eco)
+  oid,token=str(uuid.uuid4()),str(uuid.uuid4())
+  self.store.order_create(oid,token,plan,1000,'customer',b'%PDF-test','application/pdf')
+  b=Bot(self.store,'fake',{123});b.http=Mock();reply=Mock(status_code=200);reply.json.return_value={'ok':True,'result':{'message_id':17}};b.http.post.return_value=reply
+  b.notify_orders();b.http.post.assert_called_once()
+  args,kw=b.http.post.call_args;self.assertTrue(args[0].endswith('/sendDocument'));self.assertEqual(kw['files']['document'][1],b'%PDF-test')
+  kb=json.loads(kw['data']['reply_markup'])['inline_keyboard'][0];self.assertEqual(kb[0]['callback_data'],'order:approve:'+oid);self.assertEqual(kb[1]['callback_data'],'order:reject:'+oid)
+  self.assertEqual(self.store.pending_notifications(123),[])
+  b.notify_orders();b.http.post.assert_called_once()
+  b.api=Mock();b.send=Mock()
+  q={'id':'callback','from':{'id':456},'message':{'chat':{'id':456,'type':'private'}},'data':'order:reject:'+oid}
+  b.callback(q);b.api.assert_not_called();self.assertEqual(self.store.order_info(oid)['status'],'pending')
+  q['from']['id']=123;q['message']['chat']['id']=123;b.callback(q)
+  self.assertEqual(self.store.order_info(oid)['status'],'rejected')
+  self.assertEqual(self.store.list('receipts')[0]['status'],'rejected')
+  self.assertTrue(any(x.args[0]=='editMessageReplyMarkup' for x in b.api.call_args_list))
+  b.callback(q);self.assertEqual(self.store.order_info(oid)['status'],'rejected')
+ def test_telegram_elite_requires_inbound(self):
+  from bot import Bot
+  plan=self.store.add_plan('Elite live','Elite',1000,10,30,self.elite)
+  oid=str(uuid.uuid4());self.store.order_create(oid,str(uuid.uuid4()),plan,1000,'customer',b'%PDF-test','application/pdf')
+  b=Bot(self.store,'fake',{123});b.api=Mock();b.send=Mock();self.store.test=Mock(return_value={'inbounds':[{'id':5,'protocol':'vless','remark':'demo'}]})
+  q={'id':'callback','from':{'id':123},'message':{'chat':{'id':123,'type':'private'}},'data':'order:approve:'+oid}
+  b.callback(q);self.assertEqual(b.state[123],'order.inbound:'+oid);self.assertEqual(self.store.order_info(oid)['status'],'pending')
+  b.decide_order=Mock();b.handle({'from':{'id':123},'chat':{'id':123,'type':'private'},'text':'5'})
+  b.decide_order.assert_called_once_with(123,oid,'approve',5,'telegram:123')
  def test_bot_rejects_non_admin(self):
   from bot import Bot
   b=Bot(self.store,'fake',{123});b.send=Mock()

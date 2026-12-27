@@ -16,6 +16,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS app_orders(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL,plan_id INTEGER NOT NULL,plan_name TEXT NOT NULL,tier TEXT NOT NULL,price INTEGER NOT NULL,gb REAL NOT NULL,days INTEGER NOT NULL,panel_id INTEGER NOT NULL REFERENCES panels(id) ON DELETE RESTRICT,customer TEXT NOT NULL,receipt_id INTEGER NOT NULL REFERENCES receipts(id),status TEXT NOT NULL DEFAULT 'pending',config_id INTEGER REFERENCES configs(id),created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS receipt_uploads(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL,parts INTEGER NOT NULL,file_hash TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS receipt_parts(id TEXT NOT NULL REFERENCES receipt_uploads(id) ON DELETE CASCADE,part INTEGER NOT NULL,data BLOB NOT NULL,PRIMARY KEY(id,part));
+            CREATE TABLE IF NOT EXISTS order_notifications(order_id TEXT NOT NULL REFERENCES app_orders(id),admin_id INTEGER NOT NULL,message_id INTEGER NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(order_id,admin_id));
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS remote_ops(op_id TEXT PRIMARY KEY,panel_id INTEGER NOT NULL,remote_ref TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
             """)
@@ -217,6 +218,16 @@ class Store:
         result={k:r[k] for k in ('id','plan_name','tier','price','gb','days','status')}
         if r['status']=='fulfilled' and r['config_id']:result['subscription']=self.link(r['config_id'])
         return result
+    def pending_notifications(self,admin_id):
+        with self.db() as d:return [dict(r) for r in d.execute("SELECT id,customer,plan_name,tier,price,gb,days,receipt_id FROM app_orders o WHERE status='pending' AND NOT EXISTS(SELECT 1 FROM order_notifications n WHERE n.order_id=o.id AND n.admin_id=?) ORDER BY created LIMIT 3",(int(admin_id),))]
+    def mark_notification(self,oid,admin_id,message_id):
+        with self.db() as d:d.execute('INSERT OR IGNORE INTO order_notifications(order_id,admin_id,message_id) VALUES(?,?,?)',(str(uuid.UUID(oid)),int(admin_id),int(message_id)))
+    def order_info(self,oid):
+        with self.db() as d:r=d.execute('SELECT id,tier,panel_id,status FROM app_orders WHERE id=?',(str(uuid.UUID(oid)),)).fetchone()
+        if not r:raise ValueError('سفارش یافت نشد.')
+        return dict(r)
+    def notification_messages(self,oid):
+        with self.db() as d:return [dict(r) for r in d.execute('SELECT admin_id,message_id FROM order_notifications WHERE order_id=?',(str(uuid.UUID(oid)),))]
     def order_decide(self,oid,decision,inbound,actor,adapter=Adapter):
         oid=str(uuid.UUID(oid))
         if decision not in ('approve','reject'):raise ValueError('عملیات نامعتبر.')

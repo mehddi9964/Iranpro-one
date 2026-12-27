@@ -1,11 +1,11 @@
 """Private admin Telegram bot, no panel passwords accepted in chat."""
-import time, uuid, requests
+import time, uuid, requests, json
 from connections import PanelError
 
 MENU=[['پنل‌ها','پلن‌ها'],['ساخت اشتراک','کانفیگ دستی'],['رسیدها','ثبت رسید'],['سفارش‌های اپ'],['کاربران پنل','گزارش عملیات'],['راهنما']]
 class Bot:
     def __init__(self,store,token,admins):
-        self.store=store;self.token=token;self.admins=admins;self.state={};self.http=requests.Session();self.http.trust_env=False
+        self.store=store;self.token=token;self.admins=admins;self.state={};self.http=requests.Session();self.http.trust_env=False;self.notice_retry={}
     def api(self,method,**payload):
         r=self.http.post('https://api.telegram.org/bot'+self.token+'/'+method,json=payload,timeout=(8,40),allow_redirects=False)
         r.raise_for_status();body=r.json()
@@ -13,6 +13,65 @@ class Bot:
         return body.get('result')
     def send(self,chat,text,keyboard=None):
         self.api('sendMessage',chat_id=chat,text=str(text)[:3900],reply_markup={'keyboard':keyboard or MENU,'resize_keyboard':True})
+    def send_order_receipt(self,admin,row):
+        data,mime=self.store.receipt_file(row['receipt_id'])
+        oid=row['id']
+        keyboard={'inline_keyboard':[[{'text':'✅ تأیید رسید','callback_data':'order:approve:'+oid},{'text':'❌ عدم تأیید رسید','callback_data':'order:reject:'+oid}]]}
+        caption=f"🧾 رسید جدید ایران‌پرو\nنام مشتری: {row['customer']}\nپلن: {row['plan_name']} ({row['tier']})\nحجم: {row['gb']} GB | مدت: {row['days']} روز\nمبلغ: {row['price']:,} تومان\nسفارش: {oid}"
+        payload={'chat_id':str(admin),'caption':caption[:1000],'reply_markup':json.dumps(keyboard,ensure_ascii=False),'protect_content':'true'}
+        ext={'image/jpeg':'jpg','image/png':'png','application/pdf':'pdf'}[mime]
+        def upload(method,field):
+            r=self.http.post('https://api.telegram.org/bot'+self.token+'/'+method,data=payload,files={field:('receipt.'+ext,data,mime)},timeout=(10,60),allow_redirects=False)
+            # If Telegram rejects the image format, fall back to the original document.
+            if method=='sendPhoto' and r.status_code==400:return None
+            r.raise_for_status();body=r.json()
+            if not body.get('ok'):raise RuntimeError('Telegram receipt rejected')
+            return body['result']
+        result=upload('sendPhoto','photo') if mime.startswith('image/') else None
+        if result is None:result=upload('sendDocument','document')
+        self.store.mark_notification(oid,admin,result['message_id'])
+    def notify_orders(self):
+        for admin in self.admins:
+            if time.monotonic()<self.notice_retry.get(admin,0):continue
+            for row in self.store.pending_notifications(admin):
+                try:self.send_order_receipt(admin,row)
+                except Exception:
+                    self.notice_retry[admin]=time.monotonic()+60
+                    break
+    def clear_order_buttons(self,oid):
+        for row in self.store.notification_messages(oid):
+            if row['admin_id'] not in self.admins:continue
+            try:self.api('editMessageReplyMarkup',chat_id=row['admin_id'],message_id=row['message_id'],reply_markup={'inline_keyboard':[]})
+            except Exception:pass
+    def decide_order(self,chat,oid,decision,inbound,actor):
+        result=self.store.order_decide(oid,decision,inbound,actor)
+        self.clear_order_buttons(oid)
+        message={'fulfilled':'✅ رسید تأیید شد و اشتراک ساخته شد.','rejected':'❌ رسید رد شد.','failed':'رسید تأیید شد اما صدور اشتراک ناموفق بود؛ در وب‌پنل بررسی کنید.','uncertain':'رسید تأیید شد اما وضعیت صدور نامشخص است؛ درخواست را تکرار نکنید.'}[result]
+        self.send(chat,message+'\nسفارش: '+oid)
+    def callback(self,q):
+        m=q.get('message',{});chat=m.get('chat',{});user=q.get('from',{}).get('id')
+        if chat.get('type')!='private' or user not in self.admins or chat.get('id')!=user:return
+        try:
+            prefix,decision,oid=q.get('data','').split(':',2)
+            if prefix!='order' or decision not in ('approve','reject'):raise ValueError('عملیات نامعتبر است.')
+            oid=str(uuid.UUID(oid));info=self.store.order_info(oid)
+            if info['status']!='pending':
+                self.api('answerCallbackQuery',callback_query_id=q['id'],text='این سفارش قبلاً بررسی شده است.',show_alert=True);self.clear_order_buttons(oid);return
+            self.api('answerCallbackQuery',callback_query_id=q['id'],text='در حال بررسی…')
+            if decision=='approve' and info['tier']=='Elite':
+                self.state[user]='order.inbound:'+oid
+                try:
+                    rows=self.store.test(info['panel_id']).get('inbounds',[])
+                    hint='\n'.join(str(r['id'])+' • '+r['protocol']+' • '+r['remark'] for r in rows[:30])
+                except Exception:hint=''
+                self.send(user,'برای صدور ثنایی، شناسه Inbound را وارد کنید.\n'+hint,[['لغو']]);return
+            self.decide_order(user,oid,decision,None,'telegram:'+str(user))
+        except (ValueError,PanelError) as e:
+            try:self.api('answerCallbackQuery',callback_query_id=q['id'],text=str(e)[:180],show_alert=True)
+            except Exception:pass
+            self.send(user,str(e))
+        except Exception:
+            self.send(user,'عملیات ناموفق بود؛ وضعیت سفارش را در وب‌پنل بررسی کنید.')
     def pending(self,chat,action,hint):
         self.state[chat]=action;self.send(chat,hint,[['لغو']])
     def rows(self,table):
@@ -47,7 +106,12 @@ class Bot:
         action=self.state.pop(chat,None)
         if action:
             parts=[p.strip() for p in text.split('|')]
-            if action=='panel.test':
+            if action.startswith('order.inbound:'):
+                oid=action.split(':',1)[1]
+                try:inbound=int(text);assert inbound>0
+                except (ValueError,AssertionError):self.state[chat]=action;self.send(chat,'شناسه عددی معتبر وارد کنید.',[['لغو']]);return
+                self.decide_order(chat,oid,'approve',inbound,actor);return
+            elif action=='panel.test':
                 res=self.store.test(int(text));msg='اتصال API تأیید شد: '+res.get('api','')
                 if 'inbounds' in res:msg+='\n'+'\n'.join(str(i['id'])+' '+i['protocol']+' '+i['remark'] for i in res['inbounds'][:30])
             elif action in ('plan.add','plan.edit'):
@@ -62,8 +126,8 @@ class Bot:
                 if status=='created':msg+='\n'+self.store.link(i)
                 elif status=='uncertain':msg+='\nقبل از تکرار در پنل بررسی کنید.'
             elif action=='order.approve':
-                oid,*rest=parts;msg='وضعیت سفارش: '+self.store.order_decide(oid,'approve',rest[0] if rest else None,actor)
-            elif action=='order.reject':msg='وضعیت سفارش: '+self.store.order_decide(text,'reject',None,actor)
+                oid,*rest=parts;self.decide_order(chat,oid,'approve',rest[0] if rest else None,actor);return
+            elif action=='order.reject':self.decide_order(chat,text,'reject',None,actor);return
             elif action=='config.manual':
                 name,tier,link=parts;msg='کانفیگ ثبت شد: #'+str(self.store.manual(name,tier,link,actor))
             elif action=='user.list':
@@ -103,9 +167,12 @@ class Bot:
         offset=int(self.store.get_meta('telegram_offset','0'))
         while True:
             try:
-                for u in self.api('getUpdates',offset=offset,timeout=25,allowed_updates=['message']) or []:
+                self.notify_orders()
+                for u in self.api('getUpdates',offset=offset,timeout=8,allowed_updates=['message','callback_query']) or []:
                     offset=u['update_id']+1;self.store.set_meta('telegram_offset',offset)
                     m=u.get('message',{})
+                    if u.get('callback_query'):
+                        self.callback(u['callback_query']);continue
                     try:self.handle(m)
                     except (ValueError,PanelError) as e:
                         if m.get('chat',{}).get('type')=='private' and m.get('from',{}).get('id') in self.admins:self.send(m['chat']['id'],str(e))
