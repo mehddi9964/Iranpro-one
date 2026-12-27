@@ -9,7 +9,7 @@ curl -fL https://raw.githubusercontent.com/mehddi9964/Iranpro-one/main/panel/ins
 sudo bash install-iranpro.sh
 ```
 
-نصب‌کننده رمز مدیریت حداقل ۱۲ کاراکتر، توکن اختیاری ربات، شناسه عددی مدیران و پورت محلی (پیش‌فرض 8081) می‌پرسد. سرویس فقط روی loopback اجرا می‌شود. از دستگاه مدیریت:
+نصب‌کننده رمز مدیریت حداقل ۶ کاراکتر (۱۲ یا بیشتر توصیه می‌شود)، توکن اختیاری ربات، شناسه عددی مدیران و پورت محلی (پیش‌فرض 8081) می‌پرسد. سرویس فقط روی loopback اجرا می‌شود. از دستگاه مدیریت:
 
 ```bash
 ssh -L 8081:127.0.0.1:8081 root@YOUR_SERVER_IP
@@ -27,3 +27,14 @@ ssh -L 8081:127.0.0.1:8081 root@YOUR_SERVER_IP
 - پنل مشتری، پرداخت آنلاین، وب‌هوک خرید و API اختصاصی اپ در این نسخه وجود ندارد.
 
 وضعیت سرویس: `systemctl status iranpro-panel`؛ گزارش: `journalctl -u iranpro-panel -n 50 --no-pager`.
+
+## دامنه اختصاصی و SSL
+
+پس از نصب V3، رکورد A دامنه را به IPv4 سرور وصل کنید و در صورت استفاده از Cloudflare ابتدا DNS Only را انتخاب کنید. اگر IPv6 ندارید، AAAA نگذارید.
+
+```bash
+curl -fL https://raw.githubusercontent.com/mehddi9964/Iranpro-one/main/panel/setup-domain.sh -o setup-domain.sh
+sudo bash setup-domain.sh bot.iranpro1.site 185.179.154.166
+```
+
+این اسکریپت Nginx، گواهی Let’s Encrypt، تمدید خودکار و کوکی امن را پیکربندی می‌کند و اطلاعات فعلی سرویس را نگه می‌دارد. فقط پورت‌های ۸۰ و ۴۴۳ باید قابل دسترسی باشند. پس از ورود رمز جدید با حداقل ۶ کاراکتر، نشست‌های قبلی باطل می‌شوند.

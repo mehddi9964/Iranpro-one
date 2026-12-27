@@ -34,8 +34,8 @@ with open('/dev/tty','r') as tty_in, open('/dev/tty','w') as tty:
     def ask(prompt,default=''):
         tty.write(prompt);tty.flush();return tty_in.readline().strip() or default
     while True:
-        pw=getpass.getpass('Admin password (at least 12 characters): ',stream=tty)
-        if len(pw)>=12:break
+        pw=getpass.getpass('Admin password (at least 6 characters (12+ recommended)): ',stream=tty)
+        if len(pw)>=6:break
         tty.write('Password too short.\n')
     token=getpass.getpass('Telegram bot token (optional; empty disables bot): ',stream=tty).strip()
     ids=ask('Telegram admin numeric IDs, comma separated (optional): ')
