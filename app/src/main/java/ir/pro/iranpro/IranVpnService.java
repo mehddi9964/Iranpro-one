@@ -20,13 +20,18 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  private final ExecutorService verifier=Executors.newSingleThreadExecutor();
  private volatile CommandServer server; private volatile ParcelFileDescriptor tun;
  private volatile boolean stopping; private volatile long generation;
+ private static final ConnectionStateMachine connection=new ConnectionStateMachine();
  private static boolean setupDone;
  private ConnectivityManager cm;
  private ConnectivityManager.NetworkCallback netCallback;
  private volatile Network underlying;
  private volatile InterfaceUpdateListener netListener;
  public void onCreate(){super.onCreate();cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);}
- private void status(String s,String d){state=s;detail=d;try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(17,notification(d));}catch(Exception ignored){}}
+ private void status(long g,String s,String d){
+  ConnectionStateMachine.State next="connected".equals(s)?ConnectionStateMachine.State.CONNECTED:ConnectionStateMachine.State.TUNNEL;
+  if(!connection.transition(g,next))return;
+  state=s;detail=d;try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(17,notification(d));}catch(Exception ignored){}
+ }
  private android.app.Notification notification(String d){
   NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
   nm.createNotificationChannel(new NotificationChannel("vpn","IranPro One VPN",NotificationManager.IMPORTANCE_LOW));
@@ -37,10 +42,11 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  }
  @Override public int onStartCommand(Intent intent,int flags,int id){
   if(intent!=null&&STOP.equals(intent.getAction())){end();return START_NOT_STICKY;}
-  if("starting".equals(state)||"tunnel".equals(state)||"connected".equals(state))return START_NOT_STICKY;
+  if(connection.isActive())return START_NOT_STICKY;
   final String config=pendingConfig;pendingConfig=null;
   if(config==null){state="idle";detail="اشتراک را انتخاب کنید";stopSelf();return START_NOT_STICKY;}
-  stopping=false;long g=++generation;state="starting";detail="در حال راه‌اندازی هسته";
+  final long g=connection.beginConnect();if(g<0)return START_NOT_STICKY;
+  generation=g;stopping=false;state="starting";detail="در حال راه‌اندازی هسته";
   startForeground(17,notification(detail));
   worker.execute(()->{
    try{
@@ -57,9 +63,9 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
     server=Libbox.newCommandServer(this,this);server.start();server.startOrReloadService(config,new OverrideOptions());
     if(stopping||g!=generation)return;
     if(tun==null)throw new IOException("TUN unavailable");
-    started=SystemClock.elapsedRealtime();status("tunnel","تونل برقرار؛ بررسی اینترنت…");
+    started=SystemClock.elapsedRealtime();status(g,"tunnel","تونل برقرار؛ بررسی اینترنت…");
     verifier.execute(()->verifyLoop(g));
-   }catch(Throwable e){if(!stopping&&g==generation){state="error";detail="راه‌اندازی ناموفق؛ کانفیگ یا شبکه را بررسی کنید";closeCore();stopForeground(true);stopSelf();}}
+   }catch(Throwable e){if(!stopping&&g==generation){connection.transition(g,ConnectionStateMachine.State.ERROR);state="error";detail="راه‌اندازی ناموفق؛ کانفیگ یا شبکه را بررسی کنید";closeCore();stopForeground(true);stopSelf();}}
   });
   return START_NOT_STICKY;
  }
@@ -72,13 +78,13 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
     if(vpn!=null){HttpURLConnection c=(HttpURLConnection)vpn.openConnection(new URL("https://www.gstatic.com/generate_204"));try{c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);code=c.getResponseCode();}finally{c.disconnect();}}
    }catch(Exception ignored){}
    if(g!=generation||stopping)return;
-   status(verifiedState(code),code==204?"متصل • اینترنت تأیید شد":"تونل فعال • اینترنت تأیید نشده");
+   status(g,verifiedState(code),code==204?"متصل • اینترنت تأیید شد":"تونل فعال • اینترنت تأیید نشده");
    try{Thread.sleep(30000);}catch(InterruptedException e){return;}
   }
  }
  private void end(){
-  if(stopping)return;stopping=true;generation++;pendingConfig=null;state="stopping";detail="در حال قطع اتصال";
-  worker.execute(()->{closeCore();state="idle";detail="متصل نیست";stopForeground(true);stopSelf();});
+  if(stopping)return;final long g=connection.beginStop();if(g<0)return;generation=g;stopping=true;pendingConfig=null;state="stopping";detail="در حال قطع اتصال";
+  worker.execute(()->{closeCore();if(connection.transition(g,ConnectionStateMachine.State.IDLE)){state="idle";detail="متصل نیست";}stopForeground(true);stopSelf();});
  }
  private void closeCore(){started=0;
   CommandServer s=server;server=null;if(s!=null){try{s.closeService();}catch(Throwable ignored){}try{s.close();}catch(Throwable ignored){}}
@@ -86,7 +92,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   closeMonitor();
  }
  @Override public void onRevoke(){end();}
- @Override public void onDestroy(){stopping=true;generation++;verifier.shutdownNow();worker.execute(()->{closeCore();if(!"error".equals(state)){state="idle";detail="متصل نیست";}});worker.shutdown();super.onDestroy();}
+ @Override public void onDestroy(){stopping=true;generation++;connection.invalidate();verifier.shutdownNow();try{worker.execute(()->{closeCore();if(!"error".equals(state)){state="idle";detail="متصل نیست";}});}catch(RejectedExecutionException ignored){closeCore();}worker.shutdown();super.onDestroy();}
  private static StringIterator strings(List<String> list){return new StringIterator(){int i=0;public boolean hasNext(){return i<list.size();}public String next(){return list.get(i++);}public int len(){return list.size()-i;}};}
  private static void addresses(Builder b,RoutePrefixIterator it){while(it!=null&&it.hasNext()){RoutePrefix r=it.next();b.addAddress(r.address(),r.prefix());}}
  @Override public int openTun(TunOptions opt)throws Exception{
