@@ -38,14 +38,67 @@ class PanelTest(unittest.TestCase):
  def test_api_false_success_and_creation(self):
   with self.assertRaises(PanelError):Adapter(self.store.panel(self.eco),Session(Reply({'unexpected':True}))).test()
   with self.assertRaises(PanelError):Adapter(self.store.panel(self.elite),Session(Reply({'unexpected':True}))).test()
-  with self.assertRaises(PanelError):Adapter(self.store.panel(self.elite),Session(Reply({'success':True}),Reply({'success':True,'obj':{}}))).test()
-  uid=str(uuid.uuid4());s=Session(Reply({'success':True}),Reply({'success':True,'obj':[{'id':1,'protocol':'vless'}]}),Reply({'success':True}))
+  uid=str(uuid.uuid4());sub=uuid.UUID(uid).hex[:20];email='client-'+sub[:8]
+  s=Session(Reply({},404),Reply({'success':True}),Reply({'success':True,'obj':[{'id':1,'protocol':'vless'}]}),Reply({},404),Reply({'success':True}))
   out=Adapter(self.store.panel(self.elite),s).create('client',5,30,1,uid)
-  self.assertEqual(out['client_id'],uid);self.assertIn(uuid.UUID(uid).hex[:20],out['subscription'])
+  self.assertEqual(out['client_id'],uid);self.assertIn(sub,out['subscription'])
   self.assertEqual(json.loads(s.calls[-1][1]['json']['settings'])['clients'][0]['totalGB'],5*1024**3)
   s=Session(Reply({'uuid':uid}),Reply({'uuid':uid}))
   self.assertEqual(Adapter(self.store.panel(self.eco),s).create('customer',5,30,None,uid)['subscription'],'https://sub.example/'+uid)
   with self.assertRaises(Indeterminate):Adapter(self.store.panel(self.eco),Session(Reply({}),Reply({'uuid':'wrong'}))).create('customer',5,30,None,uid)
+ def test_modern_through_token(self):
+  from connections import GIB
+  panel=dict(self.store.panel(self.elite),credential=json.dumps({'token':'test-api'}));uid=str(uuid.uuid4());sub=uuid.UUID(uid).hex[:20];email='client-'+sub[:8]
+  record={'email':email,'totalGB':5*GIB,'expiryTime':1900000000000,'subId':sub,'id':uid}
+  s=Session(Reply({'success':True,'obj':[{'id':1,'protocol':'vless'}]}),Reply({'success':True,'obj':[]}),Reply({'success':True}),Reply({'success':True,'obj':record}))
+  a=Adapter(panel,s);out=a.create('client',5,30,1,uid)
+  self.assertEqual(s.headers['Authorization'],'Bearer test-api')
+  self.assertTrue(s.calls[2][0][1].endswith('/panel/api/clients/add'))
+  self.assertEqual(s.calls[2][1]['json']['inboundIds'],[1])
+  self.assertEqual(out['remote_ref'],email)
+  traffic={'email':email,'up':GIB,'down':2*GIB,'total':5*GIB,'expiryTime':1900000000000,'enable':True}
+  s=Session(Reply({'success':True,'obj':[]}),Reply({'success':True,'obj':record}),Reply({'success':True,'obj':traffic}))
+  self.assertEqual(Adapter(panel,s).usage(email)['remaining_gb'],2)
+  after=dict(record,totalGB=8*GIB,expiryTime=1900000000000+10*86400000)
+  s=Session(Reply({'success':True,'obj':[]}),Reply({'success':True,'obj':record}),Reply({'success':True}),Reply({'success':True,'obj':after}))
+  Adapter(panel,s).adjust(email,3,10)
+  self.assertEqual(s.calls[2][1]['json'],{'totalGB':8*GIB,'expiryTime':after['expiryTime']})
+  s=Session(Reply({'success':True,'obj':[]}),Reply({'success':True,'obj':record}),Reply({'success':True}),Reply({},404))
+  Adapter(panel,s).delete_user(email)
+  self.assertTrue(s.calls[2][0][1].endswith('/panel/api/clients/del/'+email))
+  s=Session(Reply({'success':True,'obj':[]}),Reply({'success':True,'obj':record}),Reply({'success':True,'obj':{'nodePending':True}}))
+  with self.assertRaises(Indeterminate):Adapter(panel,s).adjust(email,1,0)
+ def test_modern_csrf_and_eco_lifecycle(self):
+  s=Session(Reply({'success':True,'obj':'before'}),Reply({'success':True}),Reply({'success':True,'obj':'after'}),Reply({'success':True,'obj':[{'id':1,'protocol':'vless'}]}),Reply({'success':True,'obj':[]}))
+  a=Adapter(self.store.panel(self.elite),s);self.assertEqual(a.test()['api'],'3.x')
+  self.assertEqual(s.headers['X-CSRF-Token'],'after');self.assertIn('json',s.calls[1][1])
+  uid=str(uuid.uuid4());record={'uuid':uid,'name':'test','usage_limit_GB':10,'current_usage_GB':3,'package_days':30,'start_date':None,'enable':True}
+  s=Session(Reply(record));self.assertEqual(Adapter(self.store.panel(self.eco),s).usage(uid)['remaining_gb'],7)
+  s=Session(Reply(record),Reply({},204),Reply(dict(record,usage_limit_GB=15,package_days=40)))
+  Adapter(self.store.panel(self.eco),s).adjust(uid,5,10)
+  self.assertEqual(s.calls[1][0][0],'PATCH');self.assertEqual(s.calls[1][1]['json'],{'usage_limit_GB':15.0,'package_days':40})
+  self.assertEqual(s.headers['Hiddify-API-Key'],'secret-eco')
+  s=Session(Reply(record),Reply({},204),Reply({},404));Adapter(self.store.panel(self.eco),s).delete_user(uid)
+  self.assertEqual(s.calls[1][0][0],'DELETE')
+ def test_legacy_update_delete(self):
+  from connections import GIB
+  record={'email':'legacy','id':str(uuid.uuid4()),'totalGB':5*GIB,'expiryTime':1900000000000,'subId':'abc','enable':True}
+  inb=lambda c:{'id':1,'protocol':'vless','settings':json.dumps({'clients':c})}
+  success=lambda v:Reply({'success':True,'obj':v})
+  base=[Reply({},404),Reply({'success':True}),Reply({},404)]
+  s=Session(*base,success([inb([record])]),success(None),success([inb([dict(record,totalGB=7*GIB)])]))
+  Adapter(self.store.panel(self.elite),s).adjust('legacy',2,0,1)
+  self.assertTrue(s.calls[4][0][1].endswith('/updateClient/'+record['id']))
+  self.assertEqual(json.loads(s.calls[4][1]['json']['settings'])['clients'][0]['subId'],'abc')
+  s=Session(*base,success([inb([record])]),success(None),success([inb([])]))
+  Adapter(self.store.panel(self.elite),s).delete_user('legacy',1)
+ def test_remote_idempotence(self):
+  class Fake:
+   def __init__(self,p):pass
+   def adjust(self,*a):pass
+  op=str(uuid.uuid4());ref=str(uuid.uuid4())
+  self.assertEqual(self.store.manage(self.eco,ref,None,'adjust',2,10,op,'test',Fake)[0],'done')
+  with self.assertRaises(ValueError):self.store.manage(self.eco,ref,None,'adjust',2,10,op,'test',Fake)
  def test_idempotence(self):
   class Uncertain:
    def __init__(self,p):pass

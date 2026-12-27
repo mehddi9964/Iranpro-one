@@ -24,7 +24,7 @@ def create_app(store, password_hash, secret, secure=False):
         r.headers['Content-Security-Policy']="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:"
         return r
     @app.get('/healthz')
-    def health():return 'iranpro-panel-v3'
+    def health():return 'iranpro-panel-v3.1'
     @app.route('/login',methods=['GET','POST'])
     def login():
         session.setdefault('csrf',secrets.token_urlsafe(32))
@@ -58,11 +58,11 @@ def create_app(store, password_hash, secret, secure=False):
         try:
             if op=='panel.save':
                 old=store.panel(f['id']) if f.get('id') else {}
-                tier=f['tier']; credential=(json.dumps({'username':f['username'],'password':f['password']}) if f.get('username') and f.get('password') else '') if tier=='Elite' else f.get('api_key','')
+                tier=f['tier']; credential=(json.dumps({'token':f['elite_token']}) if f.get('elite_token') else json.dumps({'username':f['username'],'password':f['password']}) if f.get('username') and f.get('password') else '') if tier=='Elite' else f.get('api_key','')
                 store.add_panel(f['name'],tier,f.get('url') or old.get('url',''),credential or old.get('credential',''),f.get('template') or old.get('sub_template',''),actor,f.get('id'))
                 flash('پنل ذخیره شد.')
             elif op=='panel.test':
-                result=store.test(f['id']);flash('اتصال API تأیید شد.')
+                result=store.test(f['id']);flash('اتصال API تأیید شد: '+result.get('api',''))
                 if 'inbounds' in result:flash('Inbound: '+', '.join(str(x['id'])+' '+x['protocol']+' '+x['remark'] for x in result['inbounds'][:30]))
             elif op=='plan.save':store.add_plan(f['name'],f['tier'],f['price'],f['gb'],f['days'],f['panel_id'],actor,f.get('id'));flash('پلن ذخیره شد.')
             elif op in ('panel.delete','plan.delete'):store.delete('panels' if op=='panel.delete' else 'plans',f['id'],actor);flash('حذف شد.')
@@ -83,6 +83,39 @@ def create_app(store, password_hash, secret, secure=False):
         except (ValueError,PanelError) as e:flash(str(e),'error')
         except Exception:flash('عملیات انجام نشد. اطلاعات ورودی را بررسی کنید.','error')
         return redirect(url_for('dashboard',page=page))
+    @app.get('/users')
+    def users():
+        panel_id=request.args.get('panel_id');panels=store.list('panels');rows=[];selected=None;error=None
+        if panel_id:
+            try:
+                selected=next((x for x in panels if str(x['id'])==panel_id),None)
+                if selected is None:raise ValueError('پنل یافت نشد.')
+                rows=store.users(panel_id)
+            except (ValueError,PanelError) as e:error=str(e)
+            except Exception:error='دریافت کاربران ناموفق بود.'
+        q=request.args.get('q','').strip().casefold()
+        if q:rows=[r for r in rows if q in r['name'].casefold() or q in r['ref'].casefold()]
+        return render_template('users.html',panels=panels,selected=selected,rows=rows[:200],total=len(rows),error=error,q=q)
+    @app.get('/user')
+    def user():
+        panel_id=request.args.get('panel_id','');ref=request.args.get('ref','');inbound=request.args.get('inbound') or None
+        try:
+            panel=store.panel(panel_id);usage=store.usage(panel_id,ref,inbound)
+        except (ValueError,PanelError) as e:flash(str(e),'error');return redirect(url_for('users',panel_id=panel_id))
+        except Exception:flash('مصرف قابل دریافت نیست.','error');return redirect(url_for('users',panel_id=panel_id))
+        return render_template('user.html',panel=panel,ref=ref,inbound=inbound,usage=usage,adjust_id=str(uuid.uuid4()),delete_id=str(uuid.uuid4()))
+    @app.post('/user/action')
+    def user_action():
+        f=request.form;panel_id=f.get('panel_id','');ref=f.get('ref','');inbound=f.get('inbound') or None
+        try:
+            kind=f['kind']
+            if kind=='delete' and f.get('confirm')!='DELETE':raise ValueError('برای حذف عبارت DELETE را بنویسید.')
+            status,msg=store.manage(panel_id,ref,inbound,kind,f.get('gb'),f.get('days'),f['op_id'],'web')
+            flash(msg,'message' if status=='done' else 'error')
+            if kind=='delete' and status=='done':return redirect(url_for('users',panel_id=panel_id))
+        except (ValueError,PanelError) as e:flash(str(e),'error')
+        except Exception:flash('عملیات ناموفق بود.','error')
+        return redirect(url_for('user',panel_id=panel_id,ref=ref,inbound=inbound or ''))
     @app.get('/receipt/<int:id>')
     def receipt_file(id):
         try:data,mime=store.receipt_file(id)

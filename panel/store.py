@@ -1,7 +1,7 @@
 import os, sqlite3, uuid, datetime
 from contextlib import contextmanager
 from cryptography.fernet import Fernet
-from connections import https_url, template_url, limits, Adapter, Indeterminate, PanelError
+from connections import https_url, template_url, limits, adjustment, Adapter, Indeterminate, PanelError, email_for
 
 class Store:
     def __init__(self,path,key):
@@ -14,7 +14,15 @@ class Store:
             CREATE TABLE IF NOT EXISTS configs(id INTEGER PRIMARY KEY,name TEXT NOT NULL,tier TEXT NOT NULL,panel_id INTEGER REFERENCES panels(id) ON DELETE RESTRICT,gb REAL,days INTEGER,client_id TEXT,link BLOB,status TEXT NOT NULL,op_id TEXT UNIQUE,created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS remote_ops(op_id TEXT PRIMARY KEY,panel_id INTEGER NOT NULL,remote_ref TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
             """)
+            cols={r[1] for r in d.execute('PRAGMA table_info(configs)')}
+            if 'remote_ref' not in cols:d.execute('ALTER TABLE configs ADD COLUMN remote_ref TEXT')
+            if 'remote_inbound' not in cols:d.execute('ALTER TABLE configs ADD COLUMN remote_inbound INTEGER')
+            for r in d.execute("SELECT id,name,tier,client_id FROM configs WHERE remote_ref IS NULL AND client_id IS NOT NULL"):
+                try:ref=email_for(r['name'],r['client_id']) if r['tier']=='Elite' else str(uuid.UUID(r['client_id']))
+                except (ValueError,TypeError):continue
+                d.execute('UPDATE configs SET remote_ref=? WHERE id=?',(ref,r['id']))
         os.chmod(path,0o600)
     @contextmanager
     def db(self):
@@ -27,7 +35,7 @@ class Store:
     def audit(self,d,actor,action,detail):d.execute('INSERT INTO audit(actor,action,detail) VALUES(?,?,?)',(actor,action,str(detail)))
     def list(self,table):
         if table not in ('panels','plans','receipts','configs','audit'):raise ValueError('نام جدول نامعتبر است.')
-        cols={'panels':'id,name,tier','plans':'*','receipts':'id,reference,status,mime,created','configs':'id,name,tier,panel_id,gb,days,client_id,status,created','audit':'*'}[table]
+        cols={'panels':'id,name,tier','plans':'*','receipts':'id,reference,status,mime,created','configs':'id,name,tier,panel_id,gb,days,client_id,status,created,remote_ref,remote_inbound','audit':'*'}[table]
         with self.db() as d:return [dict(r) for r in d.execute('SELECT '+cols+' FROM '+table+' ORDER BY id DESC LIMIT 200')]
     def panel(self,i):
         with self.db() as d:r=d.execute('SELECT * FROM panels WHERE id=?',(int(i),)).fetchone()
@@ -44,7 +52,7 @@ class Store:
             import json
             try:a=json.loads(credential)
             except ValueError:raise ValueError('اطلاعات ثنایی باید با نام کاربری و رمز ثبت شود.') from None
-            if not isinstance(a,dict) or not a.get('username') or not a.get('password'):raise ValueError('اطلاعات ورود ثنایی ناقص است.')
+            if not isinstance(a,dict) or not (a.get('token') or (a.get('username') and a.get('password'))):raise ValueError('اطلاعات ورود ثنایی ناقص است.')
         with self.db() as d:
             vals=(name,tier,self.enc(url),self.enc(credential),self.enc(template))
             if id:
@@ -109,13 +117,40 @@ class Store:
         except PanelError:status='failed';link=None
         except Exception:status='uncertain';link=None
         with self.db() as d:
-            d.execute('UPDATE configs SET status=?,link=? WHERE id=?',(status,link,i));self.audit(d,actor,'config.'+status,i)
+            ref=email_for(name,identity) if panel['tier']=='Elite' else identity
+            d.execute('UPDATE configs SET status=?,link=?,remote_ref=?,remote_inbound=? WHERE id=?',(status,link,ref,int(inbound) if panel['tier']=='Elite' else None,i));self.audit(d,actor,'config.'+status,i)
         return i,status
     def link(self,id):
         with self.db() as d:r=d.execute('SELECT link FROM configs WHERE id=?',(int(id),)).fetchone()
         if not r or not r['link']:raise ValueError('لینک موجود نیست.')
         return self.dec(r['link'])
     def test(self,id,adapter=Adapter):return adapter(self.panel(id)).test()
+    def users(self,panel_id,adapter=Adapter):return adapter(self.panel(panel_id)).users()
+    def usage(self,panel_id,ref,inbound=None,adapter=Adapter):
+        return adapter(self.panel(panel_id)).usage(validate_name(ref),inbound)
+    def manage(self,panel_id,ref,inbound,kind,gb,days,op_id,actor,adapter=Adapter):
+        panel=self.panel(panel_id);ref=validate_name(ref);op_id=str(uuid.UUID(op_id))
+        if kind not in ('adjust','delete'):raise ValueError('عملیات نامعتبر است.')
+        if kind=='adjust':gb,days=adjustment(gb,days)
+        with self.db() as d:
+            d.execute('BEGIN IMMEDIATE')
+            if d.execute("SELECT 1 FROM remote_ops WHERE panel_id=? AND remote_ref=? AND status='running'",(int(panel_id),ref)).fetchone():raise ValueError('درخواست دیگری در جریان است؛ وضعیت پنل را بررسی کنید.')
+            try:d.execute('INSERT INTO remote_ops(op_id,panel_id,remote_ref,kind,status) VALUES(?,?,?,?,?)',(op_id,int(panel_id),ref,kind,'running'))
+            except sqlite3.IntegrityError:raise ValueError('این درخواست قبلاً ثبت شده؛ آن را تکرار نکنید.') from None
+        try:
+            a=adapter(panel)
+            if kind=='adjust':a.adjust(ref,gb,days,inbound)
+            else:a.delete_user(ref,inbound)
+            status='done';message='عملیات در پنل تأیید شد.'
+        except Indeterminate as e:status='uncertain';message=str(e)
+        except (PanelError,ValueError) as e:status='failed';message=str(e)
+        except Exception:status='uncertain';message='نتیجه نامشخص؛ در پنل اصلی بررسی کنید.'
+        with self.db() as d:
+            d.execute('UPDATE remote_ops SET status=? WHERE op_id=?',(status,op_id));self.audit(d,actor,'user.'+kind+'.'+status,panel_id)
+            if kind=='delete' and status=='done':
+                if inbound:d.execute("UPDATE configs SET status='deleted' WHERE panel_id=? AND remote_ref=? AND (remote_inbound=? OR remote_inbound IS NULL)",(int(panel_id),ref,int(inbound)))
+                else:d.execute("UPDATE configs SET status='deleted' WHERE panel_id=? AND remote_ref=?",(int(panel_id),ref))
+        return status,message
     def get_meta(self,key,default):
         with self.db() as d:r=d.execute('SELECT value FROM meta WHERE key=?',(key,)).fetchone()
         return r['value'] if r else default
