@@ -165,6 +165,20 @@ class PanelTest(unittest.TestCase):
   self.assertEqual(c.get('/?page=orders').status_code,302)
   with c.session_transaction() as s:s.update(admin=True,csrf='test')
   self.assertIn(b'Eco live',c.get('/?page=orders').data)
+ def test_chunk_receipt_upload(self):
+  import base64,hashlib
+  plan=self.store.add_plan('Chunk plan','Eco',1000,10,30,self.eco)
+  app=create_app(self.store,generate_password_hash('safe-test-password'),'test-secret');app.testing=True;c=app.test_client()
+  oid,token=str(uuid.uuid4()),str(uuid.uuid4());raw=b'%PDF-'+b'x'*70000;chunks=[raw[:65536],raw[65536:]]
+  def send(i,secret=token):
+   return c.post('/api/v1/orders/upload',json=dict(id=oid,token=secret,index=i,count=2,data=base64.b64encode(chunks[i]).decode(),sha256=hashlib.sha256(raw).hexdigest(),plan_id=plan,price=1000,customer='test',mime='application/pdf'))
+  self.assertEqual(send(0).get_json()['status'],'receiving')
+  self.assertEqual(send(0,str(uuid.uuid4())).status_code,400)
+  self.assertEqual(send(0).status_code,200)
+  self.assertEqual(send(1).get_json()['status'],'submitted')
+  self.assertEqual(send(1).status_code,201)
+  self.assertEqual(len(self.store.order_list()),1)
+  self.assertEqual(self.store.receipt_file(self.store.order_list()[0]['receipt_id'])[0],raw)
  def test_bot_rejects_non_admin(self):
   from bot import Bot
   b=Bot(self.store,'fake',{123});b.send=Mock()

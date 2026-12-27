@@ -23,6 +23,15 @@ public class MobileTest {
    assertTrue("outside "+g.getWidth()+" child "+c,c.getLeft()>=-1&&c.getRight()<=g.getWidth()+1);check(c);
   }}
  }
+ @Test public void receiptCompression()throws Exception{
+  android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(1800,1200,android.graphics.Bitmap.Config.ARGB_8888);
+  image.eraseColor(android.graphics.Color.WHITE);
+  java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);image.recycle();
+  byte[] result=SalesApi.optimize(out.toByteArray());
+  assertTrue(result.length>0&&result.length<320*1024);assertEquals(255,result[0]&255);assertEquals(216,result[1]&255);
+  assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",SalesApi.digest("abc".getBytes("UTF-8")));
+  assertEquals(65536,SalesApi.CHUNK);
+ }
  @Test public void screens() throws Exception {
   for(int[] s:new int[][]{{320,568,100},{360,640,100},{393,852,100},{430,932,130},{320,568,180},{800,360,100},{640,320,150}}){
    RuntimeEnvironment.setQualifiers("w"+s[0]+"dp-h"+s[1]+"dp-"+(s[0]>s[1]?"land":"port")+"-mdpi");

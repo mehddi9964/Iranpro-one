@@ -394,20 +394,20 @@ public final class MainActivity extends Activity {
   }catch(Exception e){toast("ذخیره شماره سفارش ممکن نشد");return;}
   salesBusy=true;render();
   worker.execute(()->{try{
-   String mime=getContentResolver().getType(file);if(mime==null)throw new IOException("MIME");
+   String mime=getContentResolver().getType(file);if(mime==null)mime="application/octet-stream";
    InputStream input=getContentResolver().openInputStream(file);if(input==null)throw new IOException("File");
    byte[] data=SalesApi.read(input,SalesApi.MAX_RECEIPT);SalesApi.submit(order.getString("id"),order.getString("token"),chosen,name,data,mime);
    getPreferences(0).edit().remove("salesDraftId").remove("salesDraftToken").remove("salesDraftPlan").commit();
    ui.post(()->{if(destroyed)return;salesBusy=false;receipt=null;go(5);toast("سفارش ثبت شد؛ منتظر تأیید مدیر باشید.");});
-  }catch(Exception e){ui.post(()->{if(destroyed)return;salesBusy=false;if(tab==6)render();toast("ارسال تأیید نشد؛ رسید و قیمت را بررسی کنید یا با همان سفارش دوباره تلاش کنید.");});}});
+  }catch(Exception e){ui.post(()->{if(destroyed)return;salesBusy=false;if(tab==6)render();new AlertDialog.Builder(this).setTitle("ارسال رسید ناموفق").setMessage(e instanceof java.net.SocketTimeoutException?"زمان ارتباط تمام شد؛ اینترنت را بررسی کنید.":e.getMessage()==null?"ارتباط با سرور برقرار نشد.":e.getMessage()).setPositiveButton("باشه",null).show();});}});
  }
  void checkout(){
   LinearLayout p=page("سفارش و پرداخت");if(salePlan==null){add(p,button("انتخاب پلن",true,()->go(5)));return;}
   LinearLayout bill=card(p,PANEL,19);add(bill,t(salePlan.optString("name"),18,MINT,true));add(bill,t(planDetails(salePlan),15,WHITE,true));space(bill,12);
   add(bill,t("پرداخت آنلاین فعال نیست. شماره کارت و مبلغ را از فروشنده رسمی دریافت کنید و پس از پرداخت رسید را ثبت کنید.",14,MUTED,false));space(bill,10);add(bill,button("کانال رسمی ایران‌پرو",false,this::openChannel));
   LinearLayout c=card(p,PANEL,19);add(c,t("نام و رسید پرداخت",17,WHITE,true));customerField=new EditText(this);customerField.setSingleLine(true);customerField.setHint("نام مشتری");customerField.setTextColor(WHITE);customerField.setHintTextColor(MUTED);customerField.setText(customer);add(c,customerField);space(c,9);
-  add(c,t("تصویر JPEG یا PNG یا PDF تا ۸ مگابایت؛ رسید به مدیر پنل ارسال می‌شود.",13,MUTED,false));space(c,10);
-  add(c,button(receipt==null?"انتخاب رسید":"تغییر رسید",false,()->{customer=customerField.getText().toString();Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png","application/pdf"});try{startActivityForResult(pick,70);}catch(Exception e){toast("انتخاب فایل ممکن نیست");}}));
+  add(c,t("تصویر یا PDF تا ۸ مگابایت؛ تصاویر خودکار فشرده و رسید در بخش‌های کوچک ارسال می‌شود.",13,MUTED,false));space(c,10);
+  add(c,button(receipt==null?"انتخاب رسید":"تغییر رسید",false,()->{customer=customerField.getText().toString();Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","application/pdf"});try{startActivityForResult(pick,70);}catch(Exception e){toast("انتخاب فایل ممکن نیست");}}));
   if(receipt!=null){space(c,10);add(c,button(salesBusy?"در حال ارسال…":"ثبت سفارش و ارسال رسید",true,this::submitOrder));}
   space(c,10);add(c,button("پیگیری سفارش‌های من",false,this::showOrders));
  }

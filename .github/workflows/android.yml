@@ -2,7 +2,7 @@ name: Build IranPro One
 on:
   workflow_dispatch:
   push:
-    branches: [main, independent-routing, beta9-candidate, beta10-candidate, beta11-candidate, beta12-candidate]
+    branches: [main, independent-routing, beta9-candidate, beta10-candidate, beta11-candidate, beta12-candidate, beta13-candidate]
 permissions:
   contents: write
 jobs:
@@ -52,13 +52,13 @@ jobs:
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
           sha256sum "$apk"
           signer="$ANDROID_HOME/build-tools/34.0.0/apksigner"
-          "$signer" verify --print-certs "$apk" | tee /tmp/beta12-cert.txt
-          if curl -fsSL --retry 2 'https://github.com/mehddi9964/Iranpro-one/releases/download/v1.0.0-beta.11/IranPro-One-Beta11-Universal.apk' -o /tmp/beta10.apk; then
-            "$signer" verify --print-certs /tmp/beta10.apk | tee /tmp/beta11-cert.txt
-            if diff <(grep 'certificate SHA-256 digest' /tmp/beta11-cert.txt) <(grep 'certificate SHA-256 digest' /tmp/beta12-cert.txt); then
-              echo 'Beta11 and Beta12 signing certificates match'
+          "$signer" verify --print-certs "$apk" | tee /tmp/beta13-cert.txt
+          if curl -fsSL --retry 2 'https://github.com/mehddi9964/Iranpro-one/releases/download/v1.0.0-beta.12/IranPro-One-Beta12-Universal.apk' -o /tmp/beta10.apk; then
+            "$signer" verify --print-certs /tmp/beta10.apk | tee /tmp/beta12-cert.txt
+            if diff <(grep 'certificate SHA-256 digest' /tmp/beta12-cert.txt) <(grep 'certificate SHA-256 digest' /tmp/beta13-cert.txt); then
+              echo 'Beta12 and Beta13 signing certificates match'
             else
-              echo '::warning::Beta11 and Beta12 signing certificates differ; backup subscription links and uninstall previous APK before installation'
+              echo '::warning::Beta12 and Beta13 signing certificates differ; backup subscription links and uninstall previous APK before installation'
             fi
           fi
       - name: Android layout and state tests
@@ -75,15 +75,15 @@ jobs:
           name: IranPro-One-universal
           path: app/build/outputs/apk/debug/*.apk
 
-      - name: Publish verified Beta 12 Universal
-        if: github.ref == 'refs/heads/beta12-candidate'
+      - name: Publish verified Beta 13 Universal
+        if: github.ref == 'refs/heads/beta13-candidate'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk IranPro-One-Beta12-Universal.apk
-          sha256sum IranPro-One-Beta12-Universal.apk > IranPro-One-Beta12-Universal.apk.sha256
-          gh release create v1.0.0-beta.12 IranPro-One-Beta12-Universal.apk IranPro-One-Beta12-Universal.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "IranPro One Beta 12 Universal" --notes "Live catalog, receipt submission, order status and import after verified manual approval via IranPro Panel V3.2. Existing VPN core unchanged. Existing beta installations may require backup and uninstall if the signing certificate differs. Automated layout and local proxy routing tests passed; not tested on a physical Android device."
-          gh release view v1.0.0-beta.12 --json url,assets
+          cp app/build/outputs/apk/debug/app-debug.apk IranPro-One-Beta13-Universal.apk
+          sha256sum IranPro-One-Beta13-Universal.apk > IranPro-One-Beta13-Universal.apk.sha256
+          gh release create v1.0.0-beta.13 IranPro-One-Beta13-Universal.apk IranPro-One-Beta13-Universal.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "IranPro One Beta 13 Universal" --notes "Compressed image receipts, small checksummed upload chunks, actionable HTTP errors, via IranPro Panel V3.2.1. Existing VPN core unchanged. Existing beta installations may require backup and uninstall if the signing certificate differs. Automated layout and local proxy routing tests passed; not tested on a physical Android device."
+          gh release view v1.0.0-beta.13 --json url,assets
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/iranpro-signing.jks"

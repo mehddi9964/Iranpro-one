@@ -8,11 +8,11 @@ PORT="$(sed -n 's/^PORT="\([0-9]*\)"$/\1/p' "$DIR/.env")"
 [[ "$PORT" =~ ^[0-9]+$ ]] || exit 1
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-BASE=https://github.com/mehddi9964/Iranpro-one/releases/download/panel-v3.2.0
-curl --proto '=https' -fsSL "$BASE/IranPro-One-Panel-v3.2.tar.gz" -o "$TMP/IranPro-One-Panel-v3.2.tar.gz"
-curl --proto '=https' -fsSL "$BASE/IranPro-One-Panel-v3.2.tar.gz.sha256" -o "$TMP/IranPro-One-Panel-v3.2.tar.gz.sha256"
-(cd "$TMP" && sha256sum -c IranPro-One-Panel-v3.2.tar.gz.sha256)
-tar -xzf "$TMP/IranPro-One-Panel-v3.2.tar.gz" -C "$TMP"
+BASE=https://github.com/mehddi9964/Iranpro-one/releases/download/panel-v3.2.1
+curl --proto '=https' -fsSL "$BASE/IranPro-One-Panel-v3.2.1.tar.gz" -o "$TMP/IranPro-One-Panel-v3.2.1.tar.gz"
+curl --proto '=https' -fsSL "$BASE/IranPro-One-Panel-v3.2.1.tar.gz.sha256" -o "$TMP/IranPro-One-Panel-v3.2.1.tar.gz.sha256"
+(cd "$TMP" && sha256sum -c IranPro-One-Panel-v3.2.1.tar.gz.sha256)
+tar -xzf "$TMP/IranPro-One-Panel-v3.2.1.tar.gz" -C "$TMP"
 SRC="$TMP/iranpro-panel"
 "$DIR/venv/bin/python" -m py_compile "$SRC/"*.py
 # V3.1 uses the existing requirements. Verify imports before stopping the service.
@@ -39,9 +39,9 @@ install -m 644 "$SRC/templates/"*.html "$DIR/templates/"
 install -m 644 "$SRC/static/"*.css "$DIR/static/"
 systemctl start iranpro-panel
 for i in {1..20}; do
-  if [[ "$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$PORT/healthz" 2>/dev/null || true)" == "iranpro-panel-v3.2" ]] && systemctl is-active --quiet iranpro-panel; then
+  if [[ "$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$PORT/healthz" 2>/dev/null || true)" == "iranpro-panel-v3.2.1" ]] && systemctl is-active --quiet iranpro-panel; then
     trap - ERR
-    echo "IranPro Panel V3.2 installed. Existing HTTPS, domain, bot token and password preserved."
+    echo "IranPro Panel V3.2.1 installed. Existing HTTPS, domain, bot token and password preserved."
     echo "Private backup: $BACKUP"
     exit 0
   fi

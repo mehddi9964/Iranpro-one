@@ -14,6 +14,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS configs(id INTEGER PRIMARY KEY,name TEXT NOT NULL,tier TEXT NOT NULL,panel_id INTEGER REFERENCES panels(id) ON DELETE RESTRICT,gb REAL,days INTEGER,client_id TEXT,link BLOB,status TEXT NOT NULL,op_id TEXT UNIQUE,created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS app_orders(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL,plan_id INTEGER NOT NULL,plan_name TEXT NOT NULL,tier TEXT NOT NULL,price INTEGER NOT NULL,gb REAL NOT NULL,days INTEGER NOT NULL,panel_id INTEGER NOT NULL REFERENCES panels(id) ON DELETE RESTRICT,customer TEXT NOT NULL,receipt_id INTEGER NOT NULL REFERENCES receipts(id),status TEXT NOT NULL DEFAULT 'pending',config_id INTEGER REFERENCES configs(id),created TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS receipt_uploads(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL,parts INTEGER NOT NULL,file_hash TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS receipt_parts(id TEXT NOT NULL REFERENCES receipt_uploads(id) ON DELETE CASCADE,part INTEGER NOT NULL,data BLOB NOT NULL,PRIMARY KEY(id,part));
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS remote_ops(op_id TEXT PRIMARY KEY,panel_id INTEGER NOT NULL,remote_ref TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
             """)
@@ -155,6 +157,41 @@ class Store:
         return status,message
     def catalog(self):
         with self.db() as d:return [dict(r) for r in d.execute("SELECT id,name,tier,price,gb,days FROM plans ORDER BY tier,price,id LIMIT 500")]
+    def receive_part(self,oid,token,index,count,raw,plan_id,price,name,mime,file_hash):
+        oid=str(uuid.UUID(oid));token=str(uuid.UUID(token));index=int(index);count=int(count)
+        name=validate_name(name)
+        if not isinstance(file_hash,str) or len(file_hash)!=64 or any(c not in "0123456789abcdef" for c in file_hash):raise ValueError("Invalid file digest")
+        if not (1<=count<=128 and 0<=index<count and 0<len(raw)<=64*1024):raise ValueError('اندازه یا شماره بخش فایل نامعتبر است.')
+        digest=hashlib.sha256(token.encode()).hexdigest()
+        with self.db() as d:
+            d.execute('BEGIN IMMEDIATE')
+            done=d.execute('SELECT token_hash FROM app_orders WHERE id=?',(oid,)).fetchone()
+            if done:
+                if not secrets.compare_digest(done['token_hash'],digest):raise ValueError('سفارش نامعتبر است.')
+                return {'id':oid,'status':'submitted'}
+            p=d.execute('SELECT price FROM plans WHERE id=?',(int(plan_id),)).fetchone()
+            if not p or int(price)!=p['price']:raise ValueError('پلن یا قیمت تغییر کرده است.')
+            d.execute("DELETE FROM receipt_uploads WHERE created<datetime('now','-2 hours')")
+            row=d.execute('SELECT * FROM receipt_uploads WHERE id=?',(oid,)).fetchone()
+            if not row:
+                if d.execute('SELECT count(*) FROM receipt_uploads').fetchone()[0]>=30:raise ValueError('ظرفیت موقت ارسال پر است.')
+                d.execute('INSERT INTO receipt_uploads(id,token_hash,parts,file_hash) VALUES(?,?,?,?)',(oid,digest,count,file_hash))
+            elif not secrets.compare_digest(row['token_hash'],digest):raise ValueError('شناسه نامعتبر است.')
+            elif row['file_hash']!=file_hash or row['parts']!=count:
+                if index!=0:raise ValueError('ارسال را از ابتدا شروع کنید.')
+                d.execute('DELETE FROM receipt_parts WHERE id=?',(oid,))
+                d.execute('UPDATE receipt_uploads SET parts=?,file_hash=? WHERE id=?',(count,file_hash,oid))
+            d.execute('INSERT INTO receipt_parts(id,part,data) VALUES(?,?,?) ON CONFLICT(id,part) DO UPDATE SET data=excluded.data',(oid,index,self.enc(raw)))
+            if d.execute('SELECT count(*) FROM receipt_parts WHERE id=?',(oid,)).fetchone()[0]!=count:return {'id':oid,'status':'receiving'}
+            data=b''.join(self.crypto.decrypt(r['data']) for r in d.execute('SELECT data FROM receipt_parts WHERE id=? ORDER BY part',(oid,)))
+        try:
+            if hashlib.sha256(data).hexdigest()!=file_hash:raise ValueError("Receipt checksum mismatch")
+            self.order_create(oid,token,plan_id,price,name,data,mime)
+        except ValueError:
+            with self.db() as d:d.execute('DELETE FROM receipt_uploads WHERE id=? AND token_hash=?',(oid,digest))
+            raise
+        with self.db() as d:d.execute('DELETE FROM receipt_uploads WHERE id=? AND token_hash=?',(oid,digest))
+        return {'id':oid,'status':'submitted'}
     def order_create(self,oid,token,plan_id,price,name,data,mime):
         oid=str(uuid.UUID(oid));token=str(uuid.UUID(token));name=validate_name(name);validate_receipt(data,mime)
         digest=hashlib.sha256(token.encode()).hexdigest()

@@ -1,4 +1,4 @@
-import os, io, json, time, secrets, uuid, threading
+import os, io, json, time, secrets, uuid, threading, base64, binascii
 from collections import defaultdict,deque
 from flask import Flask, request, session, redirect, abort, render_template, flash, send_file, url_for, jsonify
 from werkzeug.security import check_password_hash
@@ -15,7 +15,7 @@ def create_app(store, password_hash, secret, secure=False):
         if not secrets.compare_digest(session.get('csrf',''),request.form.get('csrf','')) or not session.get('csrf'):abort(403)
     @app.before_request
     def guard():
-        if request.endpoint in ('api_plans','api_order_create','api_order_status'):return
+        if request.endpoint in ('api_plans','api_order_create','api_order_status','api_order_upload'):return
         if request.endpoint not in ('login','static','health') and not session.get('admin'):return redirect(url_for('login'))
         if request.method=='POST':csrf()
     @app.after_request
@@ -27,7 +27,7 @@ def create_app(store, password_hash, secret, secure=False):
         r.headers['Content-Security-Policy']="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:"
         return r
     @app.get('/healthz')
-    def health():return 'iranpro-panel-v3.2'
+    def health():return 'iranpro-panel-v3.2.1'
     @app.route('/login',methods=['GET','POST'])
     def login():
         session.setdefault('csrf',secrets.token_urlsafe(32))
@@ -114,6 +114,16 @@ def create_app(store, password_hash, secret, secure=False):
             oid=store.order_create(f['id'],f['token'],f['plan_id'],f['price'],f['customer'],file.read(8*1024*1024+1),file.mimetype)
             return jsonify(id=oid,status='submitted'),201
         except (ValueError,KeyError,TypeError):return jsonify(error='receipt_or_plan_invalid'),400
+    @app.post('/api/v1/orders/upload')
+    def api_order_upload():
+        try:
+            if request.content_length is None or request.content_length>100000:return jsonify(error='chunk_too_large'),413
+            f=request.get_json(silent=True)
+            if not isinstance(f,dict):return jsonify(error='invalid_json'),400
+            raw=base64.b64decode(f['data'],validate=True)
+            out=store.receive_part(f['id'],f['token'],f['index'],f['count'],raw,f['plan_id'],f['price'],f['customer'],f['mime'],f['sha256'])
+            return jsonify(out),201 if out['status']=='submitted' else 200
+        except (ValueError,TypeError,KeyError,binascii.Error):return jsonify(error='receipt_or_plan_invalid'),400
     @app.get('/api/v1/orders/<oid>')
     def api_order_status(oid):
         try:return jsonify(store.order_status(oid,request.headers.get('Authorization','').removeprefix('Bearer ')))
