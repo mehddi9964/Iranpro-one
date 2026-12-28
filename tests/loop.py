@@ -63,3 +63,31 @@ try:
 finally:
  client.terminate();client.wait();peer.terminate();peer.wait();server.shutdown()
 print('PASS authenticated per-node routing, unavailable node and invalid password have no fallback')
+
+# Exercise the exact output produced by the Android client with a MUX-aware local peer.
+server.server_close()
+server=http.server.HTTPServer(('127.0.0.1',19839),Handler)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+client=launch('mux-client',dict(type='socks',listen_port=19837),json.loads((root/'mux-out.json').read_text()))
+peer=launch('mux-peer',dict(type='shadowsocks',listen_port=19838,method='aes-256-gcm',password='test',multiplex=dict(enabled=True)),dict(type='direct'))
+try:
+ time.sleep(1)
+ assert client.poll() is None and peer.poll() is None
+ with __import__('concurrent.futures').futures.ThreadPoolExecutor(max_workers=4) as pool:
+  assert all(x==b'204' for x in pool.map(lambda _:probe(),range(8)))
+ print('PASS MUX eight concurrent requests with compatible local peer')
+finally:
+ client.terminate();client.wait();peer.terminate();peer.wait()
+# A local TLS peer with a fixture-only trusted certificate; no insecure mode.
+with tempfile.TemporaryDirectory() as d:
+ cert=str(pathlib.Path(d)/'cert.pem');key=str(pathlib.Path(d)/'key.pem')
+ subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-keyout',key,'-out',cert],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ out=json.loads((root/'fragment-out.json').read_text());out['tls']['certificate_path']=cert
+ client=launch('fragment-client',dict(type='socks',listen_port=19837),out)
+ peer=launch('fragment-peer',dict(type='trojan',listen_port=19838,users=[dict(password='test')],tls=dict(enabled=True,certificate_path=cert,key_path=key)),dict(type='direct'))
+ try:
+  time.sleep(1);assert client.poll() is None and peer.poll() is None
+  assert probe()==b'204','TLS fragment failed'
+  print('PASS Eco TLS record fragment with certificate verification')
+ finally:
+  client.terminate();client.wait();peer.terminate();peer.wait();server.shutdown();server.server_close()

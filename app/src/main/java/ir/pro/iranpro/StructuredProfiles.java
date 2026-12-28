@@ -39,12 +39,19 @@ final class StructuredProfiles {
   JSONObject o=Profiles.obj("type",type,"server",host,"server_port",port);
   String common="type tag server server_port tls transport ";
   switch(type){
-   case "vless":keys(n,common+"uuid flow packet_encoding");UUID.fromString(n.getString("uuid"));copy(n,o,"uuid","flow","packet_encoding");break;
-   case "vmess":keys(n,common+"uuid security alter_id packet_encoding");UUID.fromString(n.getString("uuid"));copy(n,o,"uuid","security","alter_id","packet_encoding");break;
-   case "shadowsocks":keys(n,"type tag server server_port method password");n.getString("method");copy(n,o,"method","password");break;
-   case "trojan":keys(n,common+"password");copy(n,o,"password");break;
+   case "vless":keys(n,common+"uuid flow packet_encoding multiplex");UUID.fromString(n.getString("uuid"));copy(n,o,"uuid","flow","packet_encoding");break;
+   case "vmess":keys(n,common+"uuid security alter_id packet_encoding multiplex");UUID.fromString(n.getString("uuid"));copy(n,o,"uuid","security","alter_id","packet_encoding");break;
+   case "shadowsocks":keys(n,"type tag server server_port method password multiplex");n.getString("method");copy(n,o,"method","password");break;
+   case "trojan":keys(n,common+"password multiplex");copy(n,o,"password");break;
    case "hysteria2":keys(n,common+"password obfs up_mbps down_mbps");copy(n,o,"password","up_mbps","down_mbps");if(n.has("obfs")){JSONObject ob=n.getJSONObject("obfs");keys(ob,"type password");o.put("obfs",ob);}break;
    case "tuic":keys(n,common+"uuid password congestion_control udp_relay_mode");UUID.fromString(n.getString("uuid"));copy(n,o,"uuid","password","congestion_control","udp_relay_mode");break;
+  }
+  if(n.has("multiplex")){
+   JSONObject mux=n.getJSONObject("multiplex");keys(mux,"enabled protocol max_connections min_streams max_streams padding");
+   if(mux.has("protocol")&&!Arrays.asList("smux","yamux","h2mux").contains(mux.getString("protocol")))throw new IllegalArgumentException("Invalid MUX");
+   for(String k:new String[]{"max_connections","min_streams","max_streams"})if(mux.has(k)&&(mux.getInt(k)<0||mux.getInt(k)>64))throw new IllegalArgumentException("Invalid MUX limit");
+   if(mux.optInt("max_streams")>0&&(mux.optInt("max_connections")>0||mux.optInt("min_streams")>0))throw new IllegalArgumentException("Conflicting MUX limits");
+   o.put("multiplex",mux);
   }
   if(!type.equals("vless")&&!type.equals("vmess")&&o.optString("password").isEmpty())throw new IllegalArgumentException("Missing password");
   if(n.has("tls")){

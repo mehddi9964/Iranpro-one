@@ -57,7 +57,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
      if(!setupDone){
       File base=new File(getFilesDir(),"core");File work=new File(base,"work");File temp=new File(getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
       go.Seq.setContext(getApplicationContext());
-      SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.18");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
+      SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.19");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
      }
     }
     Libbox.checkConfig(config);

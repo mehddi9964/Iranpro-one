@@ -67,6 +67,8 @@ public class MobileTest {
     a.resumed=false;
     JSONObject order=new JSONObject().put("id","test-id").put("name","Test plan").put("order_code","Eco-1").put("status","fulfilled").put("gb",20).put("days",30).put("price",1000);a.saveOrder(order);
     a.quota.total=500L<<30;a.quota.download=123L<<30;a.quota.upload=15L<<30;
+    a.book=new AccountBook(null);a.book.put(AccountBook.snapshot(a.profiles,"https://sample.example/one",-1,a.quota),"","Eco-1","eco","one",true);
+    a.book.put(AccountBook.snapshot(a.profiles,"https://sample.example/two",0,new Profiles.Quota()),"","Elite-2","elite","two",false);a.applyAccount();
     for(int page=0;page<11;page++){
      context=Arrays.toString(s)+" page="+page;if(page==5||page==6){a.catalogBusy=true;a.salePlan=new JSONObject("{\"id\":1,\"name\":\"Test plan\",\"tier\":\"Eco\",\"price\":1000,\"gb\":20,\"days\":30}");a.catalog=new JSONArray().put(a.salePlan);}a.go(page);ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
      root.measure(View.MeasureSpec.makeMeasureSpec(s[0],View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(s[1]-64,View.MeasureSpec.EXACTLY));
@@ -96,9 +98,45 @@ public class MobileTest {
   assertEquals("10m",cfg.getJSONArray("outbounds").getJSONObject(1).getString("interval"));
   System.out.println("PASS adaptive MTU and probe policy");
  }
+ @Test public void multiAccountMigration()throws Exception{
+  ArrayList<Profiles.Profile> one=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19838");
+  ArrayList<Profiles.Profile> two=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19840");
+  Profiles.Quota qa=new Profiles.Quota();qa.total=100;qa.upload=10;qa.download=20;
+  AccountBook book=new AccountBook(AccountBook.snapshot(one,"https://sample.example/one",0,qa));String original=book.activeId();
+  assertEquals(1,book.accounts().length());assertEquals(70,AccountBook.quota(book.active()).remaining());
+  String other=book.put(AccountBook.snapshot(two,"https://sample.example/two",-1,new Profiles.Quota()),"","Elite-1","elite","order-2",false);
+  assertEquals(original,book.activeId());assertEquals(2,book.accounts().length());
+  assertEquals(other,book.put(AccountBook.snapshot(two,"https://sample.example/two",0,new Profiles.Quota()),"","","unknown","order-2",false));
+  assertEquals(2,book.accounts().length());assertTrue(book.hasSource("https://sample.example/two"));book.select(other);
+  AccountBook reopened=new AccountBook(new JSONObject(book.root.toString()));assertEquals(other,reopened.activeId());assertEquals(19840,AccountBook.nodes(reopened.active()).get(0).port);assertEquals("elite",reopened.active().getString("tier"));
+  reopened.select(original);assertEquals(19838,AccountBook.nodes(reopened.active()).get(0).port);assertEquals(70,AccountBook.quota(reopened.active()).remaining());reopened.remove(original);assertEquals(other,reopened.activeId());reopened.remove(other);assertNull(reopened.active());
+  System.out.println("PASS encrypted-vault schema migration, deduplication, separate quota and account selection");
+ }
+ @Test public void transportPolicy()throws Exception{
+  Path dir=Paths.get("build/fixture");Files.createDirectories(dir);
+  AdaptiveNetwork.Snapshot net=new AdaptiveNetwork.Snapshot(AdaptiveNetwork.Kind.CELLULAR,true,true,1500,10000,-80);
+  ArrayList<Profiles.Profile> ss=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19838");
+  String base=Profiles.config(ss,0);
+  assertFalse(new JSONObject(TransportTuning.apply(base,0,true,"eco",net)).getJSONArray("outbounds").getJSONObject(0).has("multiplex"));
+  JSONObject mux=new JSONObject(TransportTuning.apply(base,2,true,"eco",net)).getJSONArray("outbounds").getJSONObject(0);assertEquals(4,mux.getJSONObject("multiplex").getInt("max_streams"));
+  Files.write(dir.resolve("mux-out.json"),mux.toString().getBytes("UTF-8"));
+  JSONObject advertised=new JSONObject(mux.toString());advertised.remove("tag");
+  ArrayList<Profiles.Profile> imported=StructuredProfiles.parse(advertised.toString());assertTrue(new JSONObject(TransportTuning.apply(Profiles.config(imported,0),0,true,"eco",net)).getJSONArray("outbounds").getJSONObject(0).getJSONObject("multiplex").getBoolean("enabled"));
+  assertFalse(new JSONObject(TransportTuning.apply(Profiles.config(imported,0),1,true,"eco",net)).getJSONArray("outbounds").getJSONObject(0).has("multiplex"));
+  ArrayList<Profiles.Profile> tls=Profiles.parseAll("trojan://test@127.0.0.1:19838?security=tls&sni=localhost");
+  String tlsBase=Profiles.config(tls,0);
+  JSONObject eco=new JSONObject(TransportTuning.apply(tlsBase,0,true,"eco",net)).getJSONArray("outbounds").getJSONObject(0);
+  assertTrue(eco.getJSONObject("tls").getBoolean("record_fragment"));
+  assertFalse(new JSONObject(TransportTuning.apply(tlsBase,0,true,"elite",net)).getJSONArray("outbounds").getJSONObject(0).getJSONObject("tls").has("record_fragment"));
+  assertFalse(new JSONObject(TransportTuning.apply(tlsBase,0,false,"eco",net)).getJSONArray("outbounds").getJSONObject(0).getJSONObject("tls").has("record_fragment"));
+  Files.write(dir.resolve("fragment-out.json"),eco.toString().getBytes("UTF-8"));
+  ArrayList<Profiles.Profile> reality=Profiles.parseAll("vless://7ba5056b-97cf-42d2-8b84-e7bc2f709689@localhost:443?security=reality&pbk=sample&flow=xtls-rprx-vision");
+  JSONObject safe=new JSONObject(TransportTuning.apply(Profiles.config(reality,0),2,true,"eco",net)).getJSONArray("outbounds").getJSONObject(0);assertFalse(safe.has("multiplex"));assertFalse(safe.getJSONObject("tls").has("record_fragment"));
+  System.out.println("PASS MUX capability policy and Eco-only TLS record fragmentation");
+ }
  @Test public void autoImportPolicy()throws Exception{
   JSONObject x=new JSONObject().put("status","pending");assertTrue(MainActivity.needsStatus(x));assertFalse(MainActivity.canAutoImport(x,true,true));
-  x.put("status","fulfilled");assertTrue(MainActivity.canAutoImport(x,true,true));assertFalse(MainActivity.canAutoImport(x,false,true));assertFalse(MainActivity.canAutoImport(x,true,false));x.put("imported",true);assertFalse(MainActivity.needsStatus(x));assertFalse(MainActivity.canAutoImport(x,true,true));
+  x.put("status","fulfilled");assertTrue(MainActivity.canAutoImport(x,true,true));assertTrue(MainActivity.canAutoImport(x,false,true));assertFalse(MainActivity.canAutoImport(x,true,false));x.put("imported",true);assertFalse(MainActivity.needsStatus(x));assertFalse(MainActivity.canAutoImport(x,true,true));
  }
  @Test public void profiles()throws Exception{
   Path dir=Paths.get("build/fixture");Files.createDirectories(dir);

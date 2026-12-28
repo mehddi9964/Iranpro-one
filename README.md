@@ -1,3 +1,6 @@
+## Beta 19
+Independent encrypted subscription accounts, migration of the existing single account, source/order deduplication, safe switching while disconnected and automatic order imports without changing the selected account. Eco TLS record fragmentation on compatible TLS nodes (no Reality/uTLS/Vision/QUIC modification). Automatic MUX honors explicitly advertised sing-box multiplex, with an opt-in compatible-server mode and off mode. No blanket server compatibility assumption.
+
 ## Beta 18
 Redesigned scrollable side navigation and connection settings. Smart mode uses local Android network capabilities to select MTU and automatic server-test interval at connection start; manual control remains available. Internet verification checks adapt to metered networks during the session and wake on a change of underlying network. No automatic bandwidth tests; DNS and route exclusions stay opt-in/manual. Existing tunnel MTU changes apply at next connection, not by interrupting an active tunnel. Beta 17 receipt transport and Panel 3.2.4 compatibility are retained.
 

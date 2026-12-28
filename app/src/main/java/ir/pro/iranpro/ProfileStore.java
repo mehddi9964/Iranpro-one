@@ -20,6 +20,9 @@ final class ProfileStore {
  static void save(Context c,ArrayList<Profiles.Profile> list,String source,int selected,Profiles.Quota q)throws Exception{
   JSONArray arr=new JSONArray();for(Profiles.Profile p:list)arr.put(Profiles.obj("label",p.label,"type",p.type,"host",p.host,"port",p.port,"outbound",p.outbound));
   JSONObject root=Profiles.obj("profiles",arr,"source",source,"selected",selected,"upload",q.upload,"download",q.download,"total",q.total,"expire",q.expire,"updated",q.updated);
+  saveBook(c,root);
+ }
+ static void saveBook(Context c,JSONObject root)throws Exception{
   Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());byte[] ct=cipher.doFinal(root.toString().getBytes(StandardCharsets.UTF_8));
   if(!c.getSharedPreferences("secure",0).edit().putString("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)).putString("data",Base64.encodeToString(ct,Base64.NO_WRAP)).commit())throw new IllegalStateException("Save failed");
  }
