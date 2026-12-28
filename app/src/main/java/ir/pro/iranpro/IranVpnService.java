@@ -36,7 +36,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  private static synchronized void setupCore(Context context)throws Exception{
   if(setupDone)return;File base=new File(context.getFilesDir(),"core");File work=new File(base,"work");File temp=new File(context.getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
   go.Seq.setContext(context.getApplicationContext());
-  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.22.2");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
+  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.23.1");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
  }
  private ConnectivityManager cm;
  private ConnectivityManager.NetworkCallback netCallback,verificationCallback;
@@ -66,17 +66,18 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   stopping=false;verifiedMs=-1;if(requestAt<=0)requestAt=SystemClock.elapsedRealtime();long g=++generation;state="starting";detail="در حال راه‌اندازی هسته";
   startForeground(17,notification(detail));
   worker.execute(()->{
+   String phase="CORE";
    try{
     if(stopping||g!=generation)return;
     setupCore(getApplicationContext());
-    Libbox.checkConfig(config);
+    phase="CONFIG";Libbox.checkConfig(config);
     if(stopping||g!=generation)return;
-    server=Libbox.newCommandServer(this,this);server.start();server.startOrReloadService(config,new OverrideOptions());
+    phase="SERVICE";server=Libbox.newCommandServer(this,this);server.start();phase="TUNNEL";server.startOrReloadService(config,new OverrideOptions());
     if(stopping||g!=generation)return;
     if(tun==null)throw new IOException("TUN unavailable");
     diagnostics=session;started=SystemClock.elapsedRealtime();status("tunnel","تونل برقرار؛ بررسی اینترنت…");
     verifier.execute(()->verifyLoop(g));
-   }catch(Throwable e){if(!stopping&&g==generation){state="error";detail="راه‌اندازی ناموفق؛ کانفیگ یا شبکه را بررسی کنید";closeCore();stopForeground(true);stopSelf();}}
+   }catch(Throwable e){if(!stopping&&g==generation){state="error";detail="راه‌اندازی ناموفق • "+phase+" • "+e.getClass().getSimpleName();closeCore();stopForeground(true);stopSelf();}}
   });
   return START_NOT_STICKY;
  }
@@ -95,17 +96,17 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   int misses=0;boolean everVerified=false;
   while(!stopping&&g==generation){
    long epoch; synchronized(networkWake){epoch=networkEpoch;}
-   int code=-1;long before=0;Network vpn=null;
+   int code=-1;long before=0;Network vpn=null;String failure="VPN-NETWORK";
    try{
     vpn=awaitVpn(g,!everVerified&&misses==0);if(stopping||g!=generation)return;
-    if(vpn!=null){before=SystemClock.elapsedRealtime();HttpURLConnection c=(HttpURLConnection)vpn.openConnection(new URL("https://www.gstatic.com/generate_204"));try{
+    if(vpn!=null){failure="HTTP";before=SystemClock.elapsedRealtime();HttpURLConnection c=(HttpURLConnection)vpn.openConnection(new URL("https://www.gstatic.com/generate_204"));try{
      int timeout=StartupPolicy.timeoutMs(everVerified);c.setConnectTimeout(timeout);c.setReadTimeout(timeout);c.setInstanceFollowRedirects(false);c.setUseCaches(false);code=c.getResponseCode();
     }finally{c.disconnect();}}
-   }catch(InterruptedException e){Thread.currentThread().interrupt();return;}catch(Exception ignored){}
+   }catch(InterruptedException e){Thread.currentThread().interrupt();return;}catch(Exception e){failure=e instanceof java.net.UnknownHostException?"DNS":e instanceof java.net.SocketTimeoutException?"TIMEOUT":e instanceof javax.net.ssl.SSLException?"TLS":"NETWORK";}
    if(g!=generation||stopping)return;
    if(code==204&&!everVerified){everVerified=true;verifiedMs=Math.max(0,SystemClock.elapsedRealtime()-requestAt);}
    latencyMs=code==204?SystemClock.elapsedRealtime()-before:-1;misses=code==204?0:Math.min(4,misses+1);
-   status(verifiedState(code),code==204?"متصل • اینترنت تأیید شد":"تونل فعال • بررسی مجدد اینترنت…");
+   status(verifiedState(code),code==204?"متصل • اینترنت تأیید شد":"تونل فعال • بررسی اینترنت: "+(code>=0?"HTTP "+code:failure));
    long delay=code==204?(appliedSmart?AdaptiveNetwork.recommend(AdaptiveNetwork.read(this)).verifySeconds:60)*1000L:StartupPolicy.retryMs(everVerified,misses,vpn!=null);
    try{synchronized(networkWake){if(!stopping&&g==generation&&epoch==networkEpoch)networkWake.wait(delay);}}catch(InterruptedException e){return;}
   }
