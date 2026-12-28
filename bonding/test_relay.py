@@ -1,6 +1,8 @@
 """Local cross-language fixture. No public connection is made."""
 import asyncio, contextlib, os, pathlib, ssl, struct, sys, tempfile, subprocess
 from relay import Server, MAGIC, CHUNK, HEADER, public_dial, exact, close
+from ws_transport import serve_bond, Reader, Writer, PATH
+from websockets.legacy.client import connect
 TOKEN=bytes.fromhex("01"*32)
 
 async def echo(r,w):
@@ -12,6 +14,32 @@ async def echo(r,w):
         if w.can_write_eof():w.write_eof();await w.drain()
     finally:await close(w)
 
+async def tls_edge(backend_port,ctx):
+    """TLS terminating reverse proxy fixture: HTTP upgrade then bidirectional byte pump."""
+    async def handler(r,w):
+        upstream=None
+        try:
+            head=await asyncio.wait_for(r.readuntil(b"\r\n\r\n"),8)
+            assert head.startswith(b"GET "+PATH.encode()+b" HTTP/1.1\r\n")
+            assert b"upgrade: websocket" in head.lower()
+            rr,upstream=await asyncio.open_connection("127.0.0.1",backend_port)
+            upstream.write(head);await upstream.drain()
+            async def pump(src,dst):
+                while True:
+                    data=await src.read(65536)
+                    if not data:return
+                    dst.write(data);await dst.drain()
+            tasks=[asyncio.create_task(pump(r,upstream)),asyncio.create_task(pump(rr,w))]
+            try:await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for t in tasks:t.cancel()
+                await asyncio.gather(*tasks,return_exceptions=True)
+        except (Exception,asyncio.CancelledError):pass
+        finally:
+            if upstream:await close(upstream)
+            await close(w)
+    return await asyncio.start_server(handler,"127.0.0.1",0,ssl=ctx,ssl_handshake_timeout=5)
+
 async def fixture(directory):
     directory=pathlib.Path(directory)
     echo_listener=await asyncio.start_server(echo,"127.0.0.1",0)
@@ -21,7 +49,8 @@ async def fixture(directory):
         assert h=="example.test" and p==443
         return await asyncio.open_connection("127.0.0.1",echo_port)
     relay=Server(TOKEN,dial=dial)
-    listener=await asyncio.start_server(relay.handle,"127.0.0.1",0,ssl=ctx,ssl_handshake_timeout=5)
+    origin=await serve_bond(relay,"127.0.0.1",0)
+    listener=await tls_edge(origin.sockets[0].getsockname()[1],ctx)
     relay_port=listener.sockets[0].getsockname()[1]
     async def socks(r,w):
         others=None
@@ -33,9 +62,12 @@ async def fixture(directory):
             n=(await exact(r,1,5))[0];assert await exact(r,n,5)==b"fixture-secret"
             w.write(b"\x01\x00");await w.drain()
             assert await exact(r,4,5)==b"\x05\x01\x00\x03"
-            n=(await exact(r,1,5))[0];assert await exact(r,n,5)==b"relay.test"
-            assert struct.unpack("!H",await exact(r,2,5))[0]==relay_port
-            other,others=await asyncio.open_connection("127.0.0.1",relay_port)
+            n=(await exact(r,1,5))[0];host=await exact(r,n,5)
+            port=struct.unpack("!H",await exact(r,2,5))[0]
+            if host==b"relay.test" and port==relay_port: target=relay_port
+            elif host==b"example.test" and port==443:target=echo_port
+            else:raise ValueError("fixture destination")
+            other,others=await asyncio.open_connection("127.0.0.1",target)
             w.write(b"\x05\x00\x00\x01"+bytes(6));await w.drain()
             async def pump(src,dst):
                 while True:
@@ -51,7 +83,7 @@ async def fixture(directory):
     proxy=await asyncio.start_server(socks,"127.0.0.1",0)
     proxy_port=proxy.sockets[0].getsockname()[1]
     temp=directory/"ports.tmp";temp.write_text(f"{relay_port} {proxy_port}\n");temp.rename(directory/"ports")
-    async with listener,proxy,echo_listener:await asyncio.gather(listener.serve_forever(),proxy.serve_forever(),echo_listener.serve_forever())
+    async with listener,proxy,echo_listener,origin:await asyncio.gather(listener.serve_forever(),proxy.serve_forever(),echo_listener.serve_forever())
 
 async def test(directory):
     directory=pathlib.Path(directory)
@@ -61,10 +93,12 @@ async def test(directory):
     echo_listener=await asyncio.start_server(echo,"127.0.0.1",0);echo_port=echo_listener.sockets[0].getsockname()[1]
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(directory/"cert.pem",directory/"key.pem")
     client=ssl.create_default_context(cafile=str(directory/"cert.pem"))
-    srv=Server(TOKEN,dial=dial);listener=await asyncio.start_server(srv.handle,"127.0.0.1",0,ssl=ctx)
+    srv=Server(TOKEN,dial=dial);origin=await serve_bond(srv,"127.0.0.1",0)
+    listener=await tls_edge(origin.sockets[0].getsockname()[1],ctx)
     port=listener.sockets[0].getsockname()[1]
     async def lane(i,sid,token=TOKEN):
-        r,w=await asyncio.open_connection("127.0.0.1",port,ssl=client,server_hostname="relay.test")
+        ws=await connect(f"wss://relay.test:{port}"+PATH,host="127.0.0.1",port=port,ssl=client,server_hostname="relay.test",compression=None)
+        r,w=Reader(ws),Writer(ws)
         h=b"example.test";w.write(MAGIC+token+sid+bytes([i,len(h)])+h+struct.pack("!H",443));await w.drain()
         return r,w
     sid=os.urandom(16);a,b=await asyncio.gather(lane(0,sid),lane(1,sid))
@@ -87,12 +121,12 @@ async def test(directory):
     ordered={**v1[0],**v2[0]};assert b"".join(ordered[k] for k in sorted(ordered))==data
     assert v1[1]>0 and v2[1]>0, (v1[1],v2[1])
     await close(a[1]);await close(b[1])
-    bad=await lane(0,os.urandom(16),b"\x99"*32);assert await asyncio.wait_for(bad[0].read(1),5)==b"";await close(bad[1])
+    bad=await lane(0,os.urandom(16),b"\x99"*32);assert await exact(bad[0],1,5)==b"\x01";await close(bad[1])
     for h in ["127.0.0.1","169.254.169.254","::1","10.0.0.2","224.0.0.1"]:
         try:await public_dial(h,443,set());raise AssertionError(h)
         except ValueError:pass
-    listener.close();echo_listener.close();await listener.wait_closed();await echo_listener.wait_closed()
-    print("PASS TLS two-path 1 MiB full-duplex ordered echo, both lanes used, auth denial, private/multicast destination rejection")
+    listener.close();echo_listener.close();origin.close();await listener.wait_closed();await echo_listener.wait_closed();await origin.wait_closed()
+    print("PASS WSS reverse proxy two-path 1 MiB full-duplex ordered echo, both lanes used, auth denial, private/multicast destination rejection")
 if __name__=="__main__":
     if len(sys.argv)>2 and sys.argv[1]=="--fixture":asyncio.run(fixture(sys.argv[2]))
     else:

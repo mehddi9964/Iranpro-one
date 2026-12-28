@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """IranPro Bond v1: authenticated two-lane ordered TCP byte-stream relay."""
-import argparse, asyncio, contextlib, hmac, ipaddress, os, re, socket, ssl, struct
+import argparse, asyncio, contextlib, hmac, ipaddress, os, re, socket, ssl, struct, logging, time
 from dataclasses import dataclass, field
 
 CHUNK=16384
@@ -9,7 +9,18 @@ HEADER=struct.Struct("!QI")
 MAX_FLOWS=16
 IDLE=120
 PORTS={80,443}
-MAGIC=b"IPB1"
+MAGIC=b"IPB2"
+LOG=logging.getLogger("bond")
+_LOG_TIMES={}
+def log(reason):
+    now=time.monotonic()
+    if now-_LOG_TIMES.get(reason,-100)>10:
+        _LOG_TIMES[reason]=now;LOG.warning("bond: %s",reason)
+
+async def reject(writer,code,reason):
+    log(reason)
+    with contextlib.suppress(Exception):
+        writer.write(bytes([code]));await writer.drain()
 
 async def exact(reader,n,timeout=IDLE):
     return await asyncio.wait_for(reader.readexactly(n),timeout)
@@ -104,11 +115,11 @@ class Server:
     async def handle(self,r,w):
         flow=None; sid=None; owner=False; joined=False
         if self.clients>=self.max_flows*2+8:
-            await close(w);return
+            await reject(w,2,"capacity");await close(w);return
         self.clients+=1
         try:
-            if await exact(r,4,8)!=MAGIC:return
-            if not hmac.compare_digest(await exact(r,32,8),self.token):return
+            if await exact(r,4,8)!=MAGIC:await reject(w,5,"protocol");return
+            if not hmac.compare_digest(await exact(r,32,8),self.token):await reject(w,1,"authentication");return
             sid=await exact(r,16,8)
             lane=(await exact(r,1,8))[0]
             n=(await exact(r,1,8))[0]
@@ -117,15 +128,20 @@ class Server:
             if port not in PORTS or not re.fullmatch(r"[A-Za-z0-9.:-]{1,253}",host):return
             flow=self.flows.get(sid)
             if flow is None:
-                if len(self.flows)>=self.max_flows:return
+                if len(self.flows)>=self.max_flows:await reject(w,2,"capacity");return
                 flow=Flow(host,port);self.flows[sid]=flow;owner=True
             if flow.host!=host or flow.port!=port or lane in flow.lanes:return
             flow.lanes[lane]=(r,w);joined=True
             if len(flow.lanes)==2:flow.ready.set()
             if owner:
                 try:
-                    await asyncio.wait_for(flow.ready.wait(),12)
-                    dest=await self.dial(host,port)
+                    try:await asyncio.wait_for(flow.ready.wait(),12)
+                    except asyncio.TimeoutError:
+                        await reject(w,3,"second lane timeout");return
+                    try:dest=await self.dial(host,port)
+                    except (OSError,ValueError,asyncio.TimeoutError):
+                        for _,writer in flow.lanes.values():await reject(writer,4,"destination unavailable")
+                        return
                     try:
                         for _,writer in flow.lanes.values():writer.write(b"\x00")
                         await asyncio.gather(*(writer.drain() for _,writer in flow.lanes.values()))
@@ -134,7 +150,7 @@ class Server:
                 finally:flow.done.set()
             else: await flow.done.wait()
         except (OSError,ValueError,UnicodeError,asyncio.TimeoutError,asyncio.IncompleteReadError):
-            pass
+            log("stream closed or malformed")
         finally:
             if owner and flow:
                 flow.done.set()
@@ -145,15 +161,20 @@ class Server:
 
 async def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--listen",default="0.0.0.0");p.add_argument("--port",type=int,default=8443)
-    p.add_argument("--cert",required=True);p.add_argument("--key",required=True);p.add_argument("--token-file",required=True)
+    p.add_argument("--listen",default="127.0.0.1");p.add_argument("--port",type=int,default=18443)
+    p.add_argument("--cert");p.add_argument("--key");p.add_argument("--token-file",required=True)
     p.add_argument("--blocked",action="append",default=[]);p.add_argument("--max-flows",type=int,default=16)
     a=p.parse_args()
     token=bytes.fromhex(open(a.token_file).read().strip())
     if len(token)!=32 or not 1<=a.max_flows<=32:raise SystemExit("invalid token or flow limit")
-    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.minimum_version=ssl.TLSVersion.TLSv1_2;ctx.load_cert_chain(a.cert,a.key)
+    if a.listen not in ("127.0.0.1","::1"):raise SystemExit("origin must listen on loopback")
+    if bool(a.cert)!=bool(a.key):raise SystemExit("cert and key pair required")
+    ctx=None
+    if a.cert:
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.minimum_version=ssl.TLSVersion.TLSv1_2;ctx.load_cert_chain(a.cert,a.key)
+    from ws_transport import serve_bond
     server=Server(token,a.blocked,max_flows=a.max_flows)
-    listener=await asyncio.start_server(server.handle,a.listen,a.port,ssl=ctx,ssl_handshake_timeout=8,limit=65536,backlog=64)
-    print("IranPro Bond relay ready",flush=True)
+    listener=await serve_bond(server,a.listen,a.port,ctx)
+    print("IranPro Bond relay 0.2 WSS origin ready",flush=True)
     async with listener:await listener.serve_forever()
 if __name__=="__main__":asyncio.run(main())

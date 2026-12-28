@@ -20,12 +20,13 @@ final class BondClient implements Closeable {
    if(!this.host.matches("[a-z0-9][a-z0-9.-]{0,251}[a-z0-9]")||!this.host.contains(".")||port<1||port>65535||!this.token.matches("[0-9a-fA-F]{64}"))throw new IllegalArgumentException("Bond settings");
    secret=new byte[32];for(int i=0;i<32;i++)secret[i]=(byte)Integer.parseInt(this.token.substring(i*2,i*2+2),16);
   }
-  static Config from(JSONObject o){return new Config(o.optString("host"),o.optInt("port",8443),o.optString("token"));}
-  JSONObject json()throws Exception{return Profiles.obj("host",host,"port",port,"token",token);}
+  static Config from(JSONObject o){return new Config(o.optString("host"),"wss".equals(o.optString("transport"))?o.optInt("port",443):443,o.optString("token"));}
+  JSONObject json()throws Exception{return Profiles.obj("host",host,"port",port,"token",token,"transport","wss");}
  }
  static int[] nodes(ArrayList<Profiles.Profile> profiles,int selected){
   if(profiles.size()<2)return null;int first=selected>=0&&selected<profiles.size()?selected:0;
   for(int i=0;i<profiles.size();i++)if(i!=first&&!profiles.get(i).host.equalsIgnoreCase(profiles.get(first).host))return new int[]{first,i};
+  for(int i=0;i<profiles.size();i++)if(i!=first&&!profiles.get(i).outbound.toString().equals(profiles.get(first).outbound.toString()))return new int[]{first,i};
   return null;
  }
  static final class Frame {final long offset;final byte[] data;Frame(long offset,byte[] data){this.offset=offset;this.data=data;}}
@@ -46,7 +47,8 @@ final class BondClient implements Closeable {
  }
  final Config config;final SSLSocketFactory tlsFactory;final Diagnostics.Session session;final int[] nodes;final ServerSocket listener;final String password;
  final AtomicLongArray up=new AtomicLongArray(2),down=new AtomicLongArray(2);
- final AtomicInteger active=new AtomicInteger(),paired=new AtomicInteger(),failures=new AtomicInteger();
+ final AtomicInteger active=new AtomicInteger(),paired=new AtomicInteger(),failures=new AtomicInteger(),fallback=new AtomicInteger();
+ final AtomicReferenceArray<String> laneStatus=new AtomicReferenceArray<>(new String[]{"آماده","آماده"});final AtomicLong retryAfter=new AtomicLong();
  final ExecutorService pool=Executors.newCachedThreadPool(r->{Thread t=new Thread(r,"iranpro-bond");t.setDaemon(true);return t;});
  final Set<Flow> flows=ConcurrentHashMap.newKeySet();final Semaphore permits=new Semaphore(12);
  volatile boolean closed;
@@ -70,24 +72,40 @@ final class BondClient implements Closeable {
  static void closeSocket(Socket s){if(s!=null)try{s.close();}catch(IOException ignored){}}
  static void reply(OutputStream out,int code)throws IOException{out.write(new byte[]{5,(byte)code,0,1,0,0,0,0,0,0});out.flush();}
  final class Flow implements Closeable {
-  final Socket local;final Set<Socket> sockets=ConcurrentHashMap.newKeySet();final AtomicBoolean ended=new AtomicBoolean();boolean success;
+  final Socket local;final Set<Socket> sockets=ConcurrentHashMap.newKeySet();final AtomicBoolean ended=new AtomicBoolean();boolean success,replied;volatile boolean abandoned;
   Flow(Socket s){local=s;sockets.add(s);}
-  void track(Socket s)throws IOException{sockets.add(s);if(ended.get()){closeSocket(s);throw new IOException("Closed");}}
+  void track(Socket s)throws IOException{sockets.add(s);if(ended.get()||abandoned){closeSocket(s);throw new IOException("Closed");}}
   @Override public void close(){ended.set(true);for(Socket s:sockets)closeSocket(s);}
   String address(DataInputStream in,int type)throws IOException{
    if(type==3){int n=in.readUnsignedByte();if(n<1||n>253)throw new IOException("domain");byte[] b=new byte[n];in.readFully(b);return new String(b,"US-ASCII");}
    if(type==1||type==4){byte[] b=new byte[type==1?4:16];in.readFully(b);return InetAddress.getByAddress(b).getHostAddress();}
    throw new IOException("address");
   }
-  Socket lane(int idx,byte[] sid,String host,int port)throws IOException{
-   Socket raw=Diagnostics.socks(session,nodes[idx],config.host,config.port);track(raw);
-   SSLSocket tls=(SSLSocket)tlsFactory.createSocket(raw,config.host,config.port,true);track(tls);
-   SSLParameters params=tls.getSSLParameters();params.setEndpointIdentificationAlgorithm("HTTPS");tls.setSSLParameters(params);tls.setSoTimeout(18000);tls.startHandshake();
-   DataOutputStream out=new DataOutputStream(tls.getOutputStream());byte[] domain=host.getBytes("US-ASCII");
-   out.writeBytes("IPB1");out.write(config.secret);out.write(sid);out.writeByte(idx);out.writeByte(domain.length);out.write(domain);out.writeShort(port);out.flush();
-   if(tls.getInputStream().read()!=0)throw new IOException("Relay rejected");
-   tls.setSoTimeout(IDLE);return tls;
+  BondWebSocket lane(int idx,byte[] sid,String host,int port)throws IOException{
+   String stage="SOCKS";
+   try{
+    laneStatus.set(idx,"در حال اتصال");Socket raw=Diagnostics.socks(session,nodes[idx],config.host,config.port);track(raw);
+    stage="TLS";SSLSocket tls=(SSLSocket)tlsFactory.createSocket(raw,config.host,config.port,true);track(tls);
+    SSLParameters params=tls.getSSLParameters();params.setEndpointIdentificationAlgorithm("HTTPS");tls.setSSLParameters(params);tls.setSoTimeout(18000);tls.startHandshake();
+    stage="WSS";BondWebSocket ws=new BondWebSocket(tls,config.host,config.port);
+    stage="relay";ByteArrayOutputStream message=new ByteArrayOutputStream();DataOutputStream out=new DataOutputStream(message);byte[] domain=host.getBytes("US-ASCII");
+    out.writeBytes("IPB2");out.write(config.secret);out.write(sid);out.writeByte(idx);out.writeByte(domain.length);out.write(domain);out.writeShort(port);ws.out.write(message.toByteArray());
+    int result=ws.in.read();if(result!=0){String[] reasons={"","کلید نامعتبر","ظرفیت تکمیل","مسیر دوم نرسید","مقصد ناموفق","نسخه پروتکل"};laneStatus.set(idx,result>0&&result<reasons.length?reasons[result]:"سرور پاسخ نداد");throw new IOException("Relay rejected");}
+    tls.setSoTimeout(IDLE);laneStatus.set(idx,"WSS برقرار");return ws;
+   }catch(IOException e){if(!abandoned){String current=laneStatus.get(idx);if(current.equals("در حال اتصال")){String reason=e instanceof SocketTimeoutException?"زمان‌بر":e instanceof SSLException?"گواهی/SSL":e.getMessage()!=null&&e.getMessage().matches("HTTP [0-9]{3}")?e.getMessage():"ناموفق";laneStatus.set(idx,stage+" "+reason);}}throw e;}
   }
+  void normalFallback(String host,int port,DataInputStream localIn,OutputStream localOut)throws Exception{
+   Socket raw=Diagnostics.socks(session,nodes[0],host,port);sockets.add(raw);if(ended.get()){closeSocket(raw);throw new IOException("Closed");}
+   raw.setSoTimeout(IDLE);local.setSoTimeout(IDLE);fallback.incrementAndGet();
+   ArrayList<Future<?>> transfers=new ArrayList<>();
+   try{
+    reply(localOut,0);replied=true;CompletionService<Void> done=new ExecutorCompletionService<>(pool);
+    transfers.add(done.submit(()->{copy(localIn,raw.getOutputStream());raw.shutdownOutput();return null;}));
+    transfers.add(done.submit(()->{copy(raw.getInputStream(),localOut);local.shutdownOutput();return null;}));
+    for(int i=0;i<2;i++)done.take().get();
+   }finally{closeSocket(raw);for(Future<?> f:transfers)f.cancel(true);fallback.decrementAndGet();}
+  }
+  void copy(InputStream in,OutputStream out)throws IOException{byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1){if(n==0)continue;out.write(buf,0,n);out.flush();}}
   void run(){active.incrementAndGet();ArrayList<Future<?>> work=new ArrayList<>();
    try{
     local.setSoTimeout(20000);DataInputStream in=new DataInputStream(local.getInputStream());OutputStream out=local.getOutputStream();
@@ -98,21 +116,27 @@ final class BondClient implements Closeable {
     if(in.readUnsignedByte()!=5||in.readUnsignedByte()!=1||in.readUnsignedByte()!=0)throw new IOException("command");
     String host=address(in,in.readUnsignedByte());int port=in.readUnsignedShort();
     if((port!=80&&port!=443)||!host.matches("[A-Za-z0-9.:-]{1,253}"))throw new IOException("destination");
+    if(System.nanoTime()<retryAfter.get()){normalFallback(host,port,in,out);return;}
     byte[] sid=new byte[16];RANDOM.nextBytes(sid);
-    CompletionService<Socket> connects=new ExecutorCompletionService<>(pool);
-    Future<Socket> aa=connects.submit(()->lane(0,sid,host,port)),bb=connects.submit(()->lane(1,sid,host,port));work.add(aa);work.add(bb);
-    // Keep lane order for byte counters.
-    Socket[] lanes={aa.get(28,TimeUnit.SECONDS),bb.get(28,TimeUnit.SECONDS)};
-    paired.incrementAndGet();success=true;reply(out,0);local.setSoTimeout(IDLE);
+    CompletionService<BondWebSocket> connects=new ExecutorCompletionService<>(pool);
+    Future<BondWebSocket> aa=connects.submit(()->lane(0,sid,host,port)),bb=connects.submit(()->lane(1,sid,host,port));work.add(aa);work.add(bb);
+    BondWebSocket[] lanes;
+    try{connects.take().get();connects.take().get();lanes=new BondWebSocket[]{aa.get(),bb.get()};}
+    catch(Exception failure){
+     abandoned=true;aa.cancel(true);bb.cancel(true);for(Socket socket:sockets)if(socket!=local)closeSocket(socket);
+     failures.incrementAndGet();retryAfter.set(System.nanoTime()+TimeUnit.SECONDS.toNanos(20));
+     normalFallback(host,port,in,out);return;
+    }
+    paired.incrementAndGet();success=true;reply(out,0);replied=true;local.setSoTimeout(IDLE);
     List<BlockingQueue<Frame>> queues=Arrays.asList(new ArrayBlockingQueue<Frame>(12),new ArrayBlockingQueue<Frame>(12));Reorder reorder=new Reorder(local);
     CompletionService<Void> transfers=new ExecutorCompletionService<>(pool);
     work.add(transfers.submit(()->{long seq=0;int index=0;byte[] b=new byte[CHUNK];while(true){int count=in.read(b);if(count<0){for(BlockingQueue<Frame> q:queues)q.put(new Frame(seq,new byte[0]));return null;}if(count==0)continue;queues.get(index++&1).put(new Frame(seq,Arrays.copyOf(b,count)));seq+=count;}}));
-    for(int k=0;k<2;k++){final int index=k;Socket lane=lanes[k];
-     work.add(transfers.submit(()->{DataOutputStream d=new DataOutputStream(lane.getOutputStream());while(true){Frame frame=queues.get(index).take();d.writeLong(frame.offset);d.writeInt(frame.data.length);d.write(frame.data);d.flush();if(frame.data.length==0)return null;up.addAndGet(index,frame.data.length);}}));
-     work.add(transfers.submit(()->{DataInputStream d=new DataInputStream(lane.getInputStream());while(true){long seq=d.readLong();int len=d.readInt();if(len<0||len>CHUNK)throw new IOException("frame");byte[] data=new byte[len];d.readFully(data);reorder.accept(seq,data);if(len==0)return null;down.addAndGet(index,len);}}));
+    for(int k=0;k<2;k++){final int index=k;BondWebSocket lane=lanes[k];
+     work.add(transfers.submit(()->{while(true){Frame frame=queues.get(index).take();ByteArrayOutputStream bytes=new ByteArrayOutputStream(12+frame.data.length);DataOutputStream d=new DataOutputStream(bytes);d.writeLong(frame.offset);d.writeInt(frame.data.length);d.write(frame.data);lane.out.write(bytes.toByteArray());if(frame.data.length==0)return null;up.addAndGet(index,frame.data.length);}}));
+     work.add(transfers.submit(()->{DataInputStream d=new DataInputStream(lane.in);while(true){long seq=d.readLong();int len=d.readInt();if(len<0||len>CHUNK)throw new IOException("frame");byte[] data=new byte[len];d.readFully(data);reorder.accept(seq,data);if(len==0)return null;down.addAndGet(index,len);}}));
     }
     for(int i=0;i<5;i++)transfers.take().get();
-   }catch(Exception e){if(!closed){failures.incrementAndGet();if(!success)try{reply(local.getOutputStream(),1);}catch(IOException ignored){}}}
+   }catch(Exception e){if(!closed){failures.incrementAndGet();if(!replied)try{reply(local.getOutputStream(),1);}catch(IOException ignored){}}}
    finally{close();for(Future<?> f:work)f.cancel(true);active.decrementAndGet();if(success)paired.decrementAndGet();}
   }
  }

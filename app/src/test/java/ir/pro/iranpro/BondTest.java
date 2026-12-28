@@ -17,10 +17,12 @@ import org.json.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34)
 public class BondTest {
- @Test public void actualTwoLaneRelay()throws Exception{
+ @Test public void actualTwoLaneRelay()throws Exception{runRelay(false);}
+ @Test public void fallbackAfterRejectedToken()throws Exception{runRelay(true);}
+ void runRelay(boolean rejected)throws Exception{
   String path=System.getenv("IRANPRO_BOND_FIXTURE");if(path==null){System.out.println("SKIP bond fixture: not configured");return;}
   Path dir=Paths.get(path);String[] ports=new String(Files.readAllBytes(dir.resolve("ports"))).trim().split(" ");
-  StringBuilder token=new StringBuilder();for(int i=0;i<32;i++)token.append("01");
+  StringBuilder token=new StringBuilder();for(int i=0;i<32;i++)token.append(rejected?"99":"01");
   KeyStore ks=KeyStore.getInstance(KeyStore.getDefaultType());ks.load(null,null);
   try(InputStream in=Files.newInputStream(dir.resolve("cert.pem"))){ks.setCertificateEntry("relay",CertificateFactory.getInstance("X.509").generateCertificate(in));}
   TrustManagerFactory tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());tm.init(ks);
@@ -39,9 +41,10 @@ public class BondTest {
     Future<?> writer=send.submit(()->{try{out.write(payload);out.flush();client.shutdownOutput();}catch(IOException e){throw new UncheckedIOException(e);}});
     ByteArrayOutputStream got=new ByteArrayOutputStream();byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)got.write(buf,0,n);
     writer.get(20,TimeUnit.SECONDS);assertArrayEquals(payload,got.toByteArray());
-    assertTrue(b.up.get(0)>0&&b.up.get(1)>0&&b.down.get(0)>0&&b.down.get(1)>0);
+    if(rejected){assertTrue(b.failures.get()>0);assertEquals(0,b.up.get(0)+b.up.get(1));assertEquals(0,b.down.get(0)+b.down.get(1));System.out.println("PASS invalid WSS token: new flow falls back through authenticated Eco SOCKS, same bytes");}
+    else{assertTrue(b.up.get(0)>0&&b.up.get(1)>0&&b.down.get(0)>0&&b.down.get(1)>0);
     assertEquals(payload.length,b.up.get(0)+b.up.get(1));assertEquals(payload.length,b.down.get(0)+b.down.get(1));
-    System.out.println("PASS Android Java BondClient + Python TLS relay: 2 MiB same TCP flow, byte-for-byte, both directions both lanes");
+    System.out.println("PASS Android Java BondClient + Python WSS reverse proxy: 2 MiB same TCP flow, byte-for-byte, both directions both lanes");}
    }finally{send.shutdownNow();}
   }
  }
@@ -49,8 +52,10 @@ public class BondTest {
   ArrayList<Profiles.Profile> p=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@one.example:443#One\nss://YWVzLTI1Ni1nY206dGVzdA@two.example:443#Two");
   assertArrayEquals(new int[]{0,1},BondClient.nodes(p,-1));assertArrayEquals(new int[]{1,0},BondClient.nodes(p,1));
   assertNull(BondClient.nodes(new ArrayList<>(p.subList(0,1)),-1));
+  ArrayList<Profiles.Profile> same=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@one.example:443#One\nss://YWVzLTI1Ni1nY206b3RoZXI@one.example:443#Other");assertArrayEquals(new int[]{0,1},BondClient.nodes(same,-1));
   StringBuilder token=new StringBuilder();for(int i=0;i<64;i++)token.append("a");
-  try(BondClient b=new BondClient(new BondClient.Config("relay.test",8443,token.toString()),new Diagnostics.Session(19997,2,"fixture",0),new int[]{0,1})){
+  assertEquals(443,BondClient.Config.from(Profiles.obj("host","relay.test","port",8443,"token",token.toString())).port);
+  try(BondClient b=new BondClient(new BondClient.Config("relay.test",443,token.toString()),new Diagnostics.Session(19997,2,"fixture",0),new int[]{0,1})){
    String base=Diagnostics.config(Profiles.config(p,-1,false,false,1400,5),p,-1,b.session);
    String config=b.routeConfig(base);JSONObject root=new JSONObject(config);
    JSONArray rules=root.getJSONObject("route").getJSONArray("rules");
@@ -58,7 +63,7 @@ public class BondTest {
    JSONObject rule=rules.getJSONObject(rules.length()-1);assertEquals("tcp",rule.getString("network"));assertEquals("eco-bond",rule.getString("outbound"));assertEquals("proxy",root.getJSONObject("route").getString("final"));
    assertEquals("proxy",root.getJSONObject("dns").getJSONArray("servers").getJSONObject(1).getString("detour"));
    Path path=Paths.get("build/fixture/bond-config.json");Files.createDirectories(path.getParent());Files.write(path,config.getBytes("UTF-8"));
-   System.out.println("PASS two distinct hosts, authenticated local SOCKS route, existing DNS and other TCP/UDP routing preserved");
+   System.out.println("PASS distinct profiles including shared CDN host, migrated port 443, authenticated local SOCKS route, existing DNS and other TCP/UDP routing preserved");
   }
  }
 }
