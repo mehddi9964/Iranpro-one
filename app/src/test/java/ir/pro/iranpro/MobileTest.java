@@ -98,6 +98,14 @@ public class MobileTest {
   assertEquals("10m",cfg.getJSONArray("outbounds").getJSONObject(1).getString("interval"));
   System.out.println("PASS adaptive MTU and probe policy");
  }
+ @Test public void startupPolicy(){
+  assertEquals(4500,StartupPolicy.timeoutMs(false));assertEquals(8000,StartupPolicy.timeoutMs(true));
+  assertEquals(250,StartupPolicy.retryMs(false,1,true));assertEquals(750,StartupPolicy.retryMs(false,2,true));assertEquals(1500,StartupPolicy.retryMs(false,3,true));
+  assertEquals(250,StartupPolicy.retryMs(false,1,false));assertEquals(30000,StartupPolicy.retryMs(false,4,true));
+  assertEquals(5000,StartupPolicy.retryMs(true,1,true));assertEquals(10000,StartupPolicy.retryMs(true,2,true));
+  assertEquals("tunnel",IranVpnService.verifiedState(200));assertEquals("connected",IranVpnService.verifiedState(204));
+  System.out.println("PASS rapid startup probe schedule and strict verified state");
+ }
  @Test public void multiAccountMigration()throws Exception{
   ArrayList<Profiles.Profile> one=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19838");
   ArrayList<Profiles.Profile> two=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19840");

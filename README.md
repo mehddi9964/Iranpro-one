@@ -2,7 +2,7 @@
 
 کلاینت مستقل اندروید و سامانه خصوصی مدیریت فروش سرویس‌های **IranPro Eco** و **IranPro Elite**.
 
-- اپلیکیشن: **1.0.0-beta.19** · Android 8 (API 26) به بالا
+- اپلیکیشن: **1.0.0-beta.20** · Android 8 (API 26) به بالا
 - وب‌پنل و ربات مدیریت: **V3.2.5** · Ubuntu 22.04 / 24.04
 - هسته: sing-box/libbox 1.14.11
 
@@ -12,13 +12,13 @@
 
 | معماری پردازنده | مناسب برای | حجم (MB) | دانلود APK |
 | --- | --- | ---: | --- |
-| Universal | تمام معماری‌های زیر؛ حجم بیشتر | 129.9 | [دانلود Universal](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-Universal.apk) |
-| arm64-v8a | اکثر گوشی‌های جدید سامسونگ، شیائومی و دیگر برندها | 29.7 | [دانلود ARM64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-arm64-v8a.apk) |
-| armeabi-v7a | پردازنده‌ها و سیستم اندروید ARM 32 بیتی قدیمی | 29.6 | [دانلود ARM 32-bit](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-armeabi-v7a.apk) |
-| x86_64 | بیشتر شبیه‌سازهای ۶۴ بیتی Intel/AMD | 31.6 | [دانلود x86_64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-x86_64.apk) |
-| x86 | شبیه‌ساز یا دستگاه Intel 32 بیتی | 32.6 | [دانلود x86](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-x86.apk) |
+| Universal | تمام معماری‌های زیر؛ حجم بیشتر | حدود 130 | [دانلود Universal](https://github.com/mehddi9964/Print/releases/download/iranpro-beta20/IranPro-One-Beta20-Universal.apk) |
+| arm64-v8a | اکثر گوشی‌های جدید سامسونگ، شیائومی و دیگر برندها | حدود 30 | [دانلود ARM64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta20/IranPro-One-Beta20-arm64-v8a.apk) |
+| armeabi-v7a | پردازنده‌ها و سیستم اندروید ARM 32 بیتی قدیمی | حدود 30 | [دانلود ARM 32-bit](https://github.com/mehddi9964/Print/releases/download/iranpro-beta20/IranPro-One-Beta20-armeabi-v7a.apk) |
+| x86_64 | بیشتر شبیه‌سازهای ۶۴ بیتی Intel/AMD | حدود 32 | [دانلود x86_64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta20/IranPro-One-Beta20-x86_64.apk) |
+| x86 | شبیه‌ساز یا دستگاه Intel 32 بیتی | حدود 33 | [دانلود x86](https://github.com/mehddi9964/Print/releases/download/iranpro-beta20/IranPro-One-Beta20-x86.apk) |
 
-[صفحه انتشار APK و فایل‌های SHA-256](https://github.com/mehddi9964/Print/releases/tag/iranpro-beta19). انتشار در مخزن خصوصی امضا انجام شده است؛ برای دانلود باید با حساب دارای دسترسی به مخزن Print وارد GitHub شوید. همه خروجی‌ها یک شناسه برنامه، نسخه و گواهی امضا دارند. روی نسخه‌های هم‌امضا از Beta 14 به بعد نصب به‌صورت به‌روزرسانی انجام می‌شود. در صورت امضای متفاوت، ابتدا لینک‌های اشتراک را خارج از برنامه به‌صورت خصوصی نگه دارید.
+[صفحه انتشار APK و فایل‌های SHA-256](https://github.com/mehddi9964/Print/releases/tag/iranpro-beta20). انتشار در مخزن خصوصی امضا انجام شده است؛ برای دانلود باید با حساب دارای دسترسی به مخزن Print وارد GitHub شوید. همه خروجی‌ها یک شناسه برنامه، نسخه و گواهی امضا دارند. روی نسخه‌های هم‌امضا از Beta 14 به بعد نصب به‌صورت به‌روزرسانی انجام می‌شود. در صورت امضای متفاوت، ابتدا لینک‌های اشتراک را خارج از برنامه به‌صورت خصوصی نگه دارید.
 
 برای بررسی معماری از ADB استفاده کنید:
 
@@ -30,7 +30,8 @@ adb shell getprop ro.product.cpu.abilist
 
 - ورود و مدیریت حداکثر ۲۰ اشتراک با کانفیگ، حجم و سرور مستقل؛ تغییر حساب پس از قطع اتصال.
 - VLESS، VMess، Trojan، Shadowsocks، Hysteria2 و TUIC؛ وارد کردن لینک HTTPS و زیرمجموعه ایمن JSON/YAML.
-- رابط اختصاصی ریسپانسیو، وضعیت تأییدشده اتصال، انیمیشن و منوی دسته‌بندی‌شده.
+- Network Atlas: سپر IP اختصاصی، کره نقطه‌ای متحرک، مسیر نمادین نورانی و کارت‌های اشتراک؛ نمایش زمان واقعی تأیید اولیه اتصال.
+- آماده‌سازی هسته بدون ترافیک قبل از اتصال، تلاش‌های اولیه کوتاه‌تر و واکنش به شبکه VPN؛ هیچ ادعای زمان ثابت برای همه سرورها وجود ندارد.
 - بهینه‌سازی MTU و فاصله بررسی شبکه، انتخاب سرور دستی یا خودکار، پینگ واقعی HTTPS و تست سرعت اختیاری.
 - MUX خودکار در صورت اعلام پشتیبانی سرور، حالت دستی و خاموش برای هر حساب؛ فرگمنت TLS سازگار فقط برای Eco.
 - خرید پلن، ارسال خصوصی رسید به پنل، بررسی مدیر در ربات و وارد کردن خودکار اشتراک تأییدشده. هیچ پرداخت آنلاین خودکار وجود ندارد.

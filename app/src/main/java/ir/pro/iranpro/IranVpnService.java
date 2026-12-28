@@ -20,19 +20,33 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  private final Object networkWake=new Object();private long networkEpoch;
  static volatile Diagnostics.Session pendingDiagnostics, diagnostics;
  static volatile Set<String> pendingExcluded=Collections.emptySet();
- static volatile long latencyMs=-1;
+ static volatile long latencyMs=-1,requestAt,verifiedMs=-1;
  private Set<String> excluded=Collections.emptySet();
  static final String STOP="ir.pro.iranpro.STOP";
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final ExecutorService verifier=Executors.newSingleThreadExecutor();
  private volatile CommandServer server; private volatile ParcelFileDescriptor tun;
  private volatile boolean stopping; private volatile long generation;
- private static boolean setupDone;
+ private static boolean setupDone;private static final AtomicBoolean warming=new AtomicBoolean();
+ static void prewarm(Context context){
+  if(!warming.compareAndSet(false,true))return;Context app=context.getApplicationContext();
+  Thread thread=new Thread(()->{try{setupCore(app);}catch(Throwable ignored){warming.set(false);}},"iranpro-core-warm");thread.setDaemon(true);thread.start();
+ }
+ private static synchronized void setupCore(Context context)throws Exception{
+  if(setupDone)return;File base=new File(context.getFilesDir(),"core");File work=new File(base,"work");File temp=new File(context.getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
+  go.Seq.setContext(context.getApplicationContext());
+  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.20");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
+ }
  private ConnectivityManager cm;
- private ConnectivityManager.NetworkCallback netCallback;
+ private ConnectivityManager.NetworkCallback netCallback,verificationCallback;
  private volatile Network underlying;
  private volatile InterfaceUpdateListener netListener;
- public void onCreate(){super.onCreate();cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);}
+ public void onCreate(){super.onCreate();cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+  try{verificationCallback=new ConnectivityManager.NetworkCallback(){@Override public void onAvailable(Network n){wakeVerification();}@Override public void onLost(Network n){wakeVerification();}};
+   cm.registerNetworkCallback(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_VPN).removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),verificationCallback);
+  }catch(RuntimeException ignored){verificationCallback=null;}
+ }
+ private void wakeVerification(){synchronized(networkWake){networkEpoch++;networkWake.notifyAll();}}
  private void status(String s,String d){state=s;detail=d;try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(17,notification(d));}catch(Exception ignored){}}
  private android.app.Notification notification(String d){
   NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
@@ -40,7 +54,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   PendingIntent show=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   Intent stop=new Intent(this,IranVpnService.class).setAction(STOP);
   PendingIntent end=PendingIntent.getService(this,2,stop,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-  return new android.app.Notification.Builder(this,"vpn").setSmallIcon(R.drawable.ic_brand).setContentTitle("IranPro One").setContentText(d).setContentIntent(show).setOngoing(true).addAction(0,"قطع اتصال",end).build();
+  return new android.app.Notification.Builder(this,"vpn").setSmallIcon(R.drawable.ic_notify).setContentTitle("IranPro One").setContentText(d).setContentIntent(show).setOngoing(true).addAction(0,"قطع اتصال",end).build();
  }
  @Override public int onStartCommand(Intent intent,int flags,int id){
   if(intent!=null&&STOP.equals(intent.getAction())){end();return START_NOT_STICKY;}
@@ -48,18 +62,12 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   final String config=pendingConfig;pendingConfig=null;final Diagnostics.Session session=pendingDiagnostics;pendingDiagnostics=null;excluded=new HashSet<>(pendingExcluded);pendingExcluded=Collections.emptySet();
   if(config==null){state="idle";detail="اشتراک را انتخاب کنید";stopSelf();return START_NOT_STICKY;}
   appliedTuning=pendingTuning;pendingTuning=null;appliedSmart=pendingSmart;pendingSmart=false;
-  stopping=false;long g=++generation;state="starting";detail="در حال راه‌اندازی هسته";
+  stopping=false;verifiedMs=-1;if(requestAt<=0)requestAt=SystemClock.elapsedRealtime();long g=++generation;state="starting";detail="در حال راه‌اندازی هسته";
   startForeground(17,notification(detail));
   worker.execute(()->{
    try{
     if(stopping||g!=generation)return;
-    synchronized(IranVpnService.class){
-     if(!setupDone){
-      File base=new File(getFilesDir(),"core");File work=new File(base,"work");File temp=new File(getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
-      go.Seq.setContext(getApplicationContext());
-      SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.19");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
-     }
-    }
+    setupCore(getApplicationContext());
     Libbox.checkConfig(config);
     if(stopping||g!=generation)return;
     server=Libbox.newCommandServer(this,this);server.start();server.startOrReloadService(config,new OverrideOptions());
@@ -72,33 +80,46 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   return START_NOT_STICKY;
  }
  static String verifiedState(int code){return code==204?"connected":"tunnel";}
+ private Network vpnNetwork(){
+  try{Network active=cm.getActiveNetwork();NetworkCapabilities cap=active==null?null:cm.getNetworkCapabilities(active);if(cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return active;
+   for(Network n:cm.getAllNetworks()){cap=cm.getNetworkCapabilities(n);if(cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return n;}
+  }catch(RuntimeException ignored){}return null;
+ }
+ private Network awaitVpn(long g,boolean first)throws InterruptedException{
+  long until=SystemClock.elapsedRealtime()+(first?StartupPolicy.NETWORK_DISCOVERY_MS:0);Network n=vpnNetwork();
+  while(n==null&&!stopping&&g==generation&&SystemClock.elapsedRealtime()<until){Thread.sleep(StartupPolicy.NETWORK_POLL_MS);n=vpnNetwork();}
+  return n;
+ }
  private void verifyLoop(long g){
-  int misses=0;
+  int misses=0;boolean everVerified=false;
   while(!stopping&&g==generation){
    long epoch; synchronized(networkWake){epoch=networkEpoch;}
-   int code=-1;long before=SystemClock.elapsedRealtime();
+   int code=-1;long before=0;Network vpn=null;
    try{
-    Network vpn=null;for(Network n:cm.getAllNetworks()){NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)){vpn=n;break;}}
-    if(vpn!=null){HttpURLConnection c=(HttpURLConnection)vpn.openConnection(new URL("https://www.gstatic.com/generate_204"));try{c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);code=c.getResponseCode();}finally{c.disconnect();}}
-   }catch(Exception ignored){}
+    vpn=awaitVpn(g,!everVerified&&misses==0);if(stopping||g!=generation)return;
+    if(vpn!=null){before=SystemClock.elapsedRealtime();HttpURLConnection c=(HttpURLConnection)vpn.openConnection(new URL("https://www.gstatic.com/generate_204"));try{
+     int timeout=StartupPolicy.timeoutMs(everVerified);c.setConnectTimeout(timeout);c.setReadTimeout(timeout);c.setInstanceFollowRedirects(false);c.setUseCaches(false);code=c.getResponseCode();
+    }finally{c.disconnect();}}
+   }catch(InterruptedException e){Thread.currentThread().interrupt();return;}catch(Exception ignored){}
    if(g!=generation||stopping)return;
-   latencyMs=code==204?SystemClock.elapsedRealtime()-before:-1;misses=code==204?0:Math.min(3,misses+1);
+   if(code==204&&!everVerified){everVerified=true;verifiedMs=Math.max(0,SystemClock.elapsedRealtime()-requestAt);}
+   latencyMs=code==204?SystemClock.elapsedRealtime()-before:-1;misses=code==204?0:Math.min(4,misses+1);
    status(verifiedState(code),code==204?"متصل • اینترنت تأیید شد":"تونل فعال • بررسی مجدد اینترنت…");
-   int seconds=code==204?(appliedSmart?AdaptiveNetwork.recommend(AdaptiveNetwork.read(this)).verifySeconds:60):misses==1?5:misses==2?10:30;
-   try{synchronized(networkWake){if(!stopping&&g==generation&&epoch==networkEpoch)networkWake.wait(seconds*1000L);}}catch(InterruptedException e){return;}
+   long delay=code==204?(appliedSmart?AdaptiveNetwork.recommend(AdaptiveNetwork.read(this)).verifySeconds:60)*1000L:StartupPolicy.retryMs(everVerified,misses,vpn!=null);
+   try{synchronized(networkWake){if(!stopping&&g==generation&&epoch==networkEpoch)networkWake.wait(delay);}}catch(InterruptedException e){return;}
   }
  }
  private void end(){
   if(stopping)return;stopping=true;generation++;pendingConfig=null;pendingTuning=null;pendingSmart=false;synchronized(networkWake){networkWake.notifyAll();}state="stopping";detail="در حال قطع اتصال";
   worker.execute(()->{closeCore();state="idle";detail="متصل نیست";stopForeground(true);stopSelf();});
  }
- private void closeCore(){appliedTuning=null;appliedSmart=false;diagnostics=null;started=0;latencyMs=-1;
+ private void closeCore(){appliedTuning=null;appliedSmart=false;diagnostics=null;started=0;requestAt=0;verifiedMs=-1;latencyMs=-1;
   CommandServer s=server;server=null;if(s!=null){try{s.closeService();}catch(Throwable ignored){}try{s.close();}catch(Throwable ignored){}}
   ParcelFileDescriptor p=tun;tun=null;if(p!=null)try{p.close();}catch(IOException ignored){}
   closeMonitor();
  }
  @Override public void onRevoke(){end();}
- @Override public void onDestroy(){stopping=true;generation++;verifier.shutdownNow();worker.execute(()->{closeCore();if(!"error".equals(state)){state="idle";detail="متصل نیست";}});worker.shutdown();super.onDestroy();}
+ @Override public void onDestroy(){stopping=true;generation++;if(verificationCallback!=null){try{cm.unregisterNetworkCallback(verificationCallback);}catch(Exception ignored){}verificationCallback=null;}verifier.shutdownNow();worker.execute(()->{closeCore();if(!"error".equals(state)){state="idle";detail="متصل نیست";}});worker.shutdown();super.onDestroy();}
  private static StringIterator strings(List<String> list){return new StringIterator(){int i=0;public boolean hasNext(){return i<list.size();}public String next(){return list.get(i++);}public int len(){return list.size()-i;}};}
  private static void addresses(Builder b,RoutePrefixIterator it){while(it!=null&&it.hasNext()){RoutePrefix r=it.next();b.addAddress(r.address(),r.prefix());}}
  @Override public int openTun(TunOptions opt)throws Exception{
