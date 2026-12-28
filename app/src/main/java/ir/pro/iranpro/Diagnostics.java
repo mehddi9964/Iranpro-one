@@ -41,16 +41,17 @@ final class Diagnostics {
  static void exact(InputStream in,byte[] b)throws IOException{int p=0;while(p<b.length){int n=in.read(b,p,b.length-p);if(n<0)throw new EOFException();p+=n;}}
  static int octet(InputStream in)throws IOException{int n=in.read();if(n<0)throw new EOFException();return n;}
  static void skip(InputStream in,int n)throws IOException{exact(in,new byte[n]);}
- static Socket socks(Session s,int index,String host)throws IOException{
+ static Socket socks(Session s,int index,String host)throws IOException{return socks(s,index,host,443);}
+ static Socket socks(Session s,int index,String host,int port)throws IOException{
   if(index<0||index>=s.count)throw new IOException("Invalid node");
   Socket sock=new Socket();try{
    sock.connect(new InetSocketAddress("127.0.0.1",s.port),4000);sock.setSoTimeout(8000);
    InputStream in=sock.getInputStream();OutputStream out=sock.getOutputStream();
    out.write(new byte[]{5,1,2});out.flush();if(octet(in)!=5||octet(in)!=2)throw new IOException("SOCKS auth required");
-   byte[] user=("node-"+index).getBytes("US-ASCII"),pass=s.password.getBytes("US-ASCII"),domain=host.getBytes("US-ASCII");
+   byte[] user=("node-"+index).getBytes("US-ASCII"),pass=s.password.getBytes("US-ASCII"),domain=host.getBytes("US-ASCII");if(domain.length<1||domain.length>253||port<1||port>65535)throw new IOException("Destination");
    out.write(1);out.write(user.length);out.write(user);out.write(pass.length);out.write(pass);out.flush();
    if(octet(in)!=1||octet(in)!=0)throw new IOException("SOCKS auth failed");
-   out.write(new byte[]{5,1,0,3});out.write(domain.length);out.write(domain);out.write(new byte[]{1,(byte)187});out.flush();
+   out.write(new byte[]{5,1,0,3});out.write(domain.length);out.write(domain);out.write(new byte[]{(byte)(port>>>8),(byte)port});out.flush();
    if(octet(in)!=5||octet(in)!=0||octet(in)!=0)throw new IOException("SOCKS connect failed");
    int type=octet(in);if(type==1)skip(in,4);else if(type==4)skip(in,16);else if(type==3)skip(in,octet(in));else throw new IOException("SOCKS address");skip(in,2);
    return sock;

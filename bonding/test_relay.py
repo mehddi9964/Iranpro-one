@@ -1,0 +1,101 @@
+"""Local cross-language fixture. No public connection is made."""
+import asyncio, contextlib, os, pathlib, ssl, struct, sys, tempfile, subprocess
+from relay import Server, MAGIC, CHUNK, HEADER, public_dial, exact, close
+TOKEN=bytes.fromhex("01"*32)
+
+async def echo(r,w):
+    try:
+        while True:
+            data=await r.read(CHUNK)
+            if not data:break
+            w.write(data);await w.drain()
+        if w.can_write_eof():w.write_eof();await w.drain()
+    finally:await close(w)
+
+async def fixture(directory):
+    directory=pathlib.Path(directory)
+    echo_listener=await asyncio.start_server(echo,"127.0.0.1",0)
+    echo_port=echo_listener.sockets[0].getsockname()[1]
+    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(directory/"cert.pem",directory/"key.pem")
+    async def dial(h,p):
+        assert h=="example.test" and p==443
+        return await asyncio.open_connection("127.0.0.1",echo_port)
+    relay=Server(TOKEN,dial=dial)
+    listener=await asyncio.start_server(relay.handle,"127.0.0.1",0,ssl=ctx,ssl_handshake_timeout=5)
+    relay_port=listener.sockets[0].getsockname()[1]
+    async def socks(r,w):
+        others=None
+        try:
+            assert await exact(r,3,5)==b"\x05\x01\x02"
+            w.write(b"\x05\x02");await w.drain()
+            version,n=await exact(r,2,5);assert version==1
+            user=await exact(r,n,5);assert user in (b"node-0",b"node-1")
+            n=(await exact(r,1,5))[0];assert await exact(r,n,5)==b"fixture-secret"
+            w.write(b"\x01\x00");await w.drain()
+            assert await exact(r,4,5)==b"\x05\x01\x00\x03"
+            n=(await exact(r,1,5))[0];assert await exact(r,n,5)==b"relay.test"
+            assert struct.unpack("!H",await exact(r,2,5))[0]==relay_port
+            other,others=await asyncio.open_connection("127.0.0.1",relay_port)
+            w.write(b"\x05\x00\x00\x01"+bytes(6));await w.drain()
+            async def pump(src,dst):
+                while True:
+                    data=await src.read(65536)
+                    if not data:break
+                    dst.write(data);await dst.drain()
+                if dst.can_write_eof():dst.write_eof();await dst.drain()
+            await asyncio.gather(pump(r,others),pump(other,w))
+        except (Exception,asyncio.CancelledError):pass
+        finally:
+            if others:await close(others)
+            await close(w)
+    proxy=await asyncio.start_server(socks,"127.0.0.1",0)
+    proxy_port=proxy.sockets[0].getsockname()[1]
+    temp=directory/"ports.tmp";temp.write_text(f"{relay_port} {proxy_port}\n");temp.rename(directory/"ports")
+    async with listener,proxy,echo_listener:await asyncio.gather(listener.serve_forever(),proxy.serve_forever(),echo_listener.serve_forever())
+
+async def test(directory):
+    directory=pathlib.Path(directory)
+    async def dial(h,p):
+        assert h=="example.test" and p==443
+        return await asyncio.open_connection("127.0.0.1",echo_port)
+    echo_listener=await asyncio.start_server(echo,"127.0.0.1",0);echo_port=echo_listener.sockets[0].getsockname()[1]
+    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(directory/"cert.pem",directory/"key.pem")
+    client=ssl.create_default_context(cafile=str(directory/"cert.pem"))
+    srv=Server(TOKEN,dial=dial);listener=await asyncio.start_server(srv.handle,"127.0.0.1",0,ssl=ctx)
+    port=listener.sockets[0].getsockname()[1]
+    async def lane(i,sid,token=TOKEN):
+        r,w=await asyncio.open_connection("127.0.0.1",port,ssl=client,server_hostname="relay.test")
+        h=b"example.test";w.write(MAGIC+token+sid+bytes([i,len(h)])+h+struct.pack("!H",443));await w.drain()
+        return r,w
+    sid=os.urandom(16);a,b=await asyncio.gather(lane(0,sid),lane(1,sid))
+    assert await exact(a[0],1,5)==await exact(b[0],1,5)==b"\x00"
+    data=os.urandom(1024*1024);chunks=[(i,data[i:i+CHUNK]) for i in range(0,len(data),CHUNK)]
+    async def write(path,frames):
+        _,w=path
+        for offset,buf in frames:
+            w.write(HEADER.pack(offset,len(buf))+buf);await w.drain()
+        w.write(HEADER.pack(len(data),0));await w.drain()
+    async def read(path):
+        r,_=path;received={};count=0
+        while True:
+            seq,n=HEADER.unpack(await exact(r,12,10))
+            if n==0:assert seq==len(data);return received,count
+            received[seq]=await exact(r,n,10);count+=n
+    # Deliberately submit second lane first to exercise reassembly.
+    t1=asyncio.create_task(write(b,chunks[1::2]));await asyncio.sleep(.02);t2=asyncio.create_task(write(a,chunks[::2]))
+    v1,v2=await asyncio.gather(read(a),read(b));await asyncio.gather(t1,t2)
+    ordered={**v1[0],**v2[0]};assert b"".join(ordered[k] for k in sorted(ordered))==data
+    assert v1[1]>0 and v2[1]>0, (v1[1],v2[1])
+    await close(a[1]);await close(b[1])
+    bad=await lane(0,os.urandom(16),b"\x99"*32);assert await asyncio.wait_for(bad[0].read(1),5)==b"";await close(bad[1])
+    for h in ["127.0.0.1","169.254.169.254","::1","10.0.0.2","224.0.0.1"]:
+        try:await public_dial(h,443,set());raise AssertionError(h)
+        except ValueError:pass
+    listener.close();echo_listener.close();await listener.wait_closed();await echo_listener.wait_closed()
+    print("PASS TLS two-path 1 MiB full-duplex ordered echo, both lanes used, auth denial, private/multicast destination rejection")
+if __name__=="__main__":
+    if len(sys.argv)>2 and sys.argv[1]=="--fixture":asyncio.run(fixture(sys.argv[2]))
+    else:
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-keyout",d+"/key.pem","-out",d+"/cert.pem","-days","1","-subj","/CN=relay.test","-addext","subjectAltName=DNS:relay.test"],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            asyncio.run(test(d))

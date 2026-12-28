@@ -15,6 +15,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  static volatile long started; public static volatile String state="idle";
  public static volatile String detail="متصل نیست";
  static volatile String pendingConfig;
+ static volatile BondClient pendingBond,bond;
  static volatile AdaptiveNetwork.Tuning pendingTuning,appliedTuning;
  static volatile boolean pendingSmart,appliedSmart;
  private final Object networkWake=new Object();private long networkEpoch;
@@ -35,7 +36,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  private static synchronized void setupCore(Context context)throws Exception{
   if(setupDone)return;File base=new File(context.getFilesDir(),"core");File work=new File(base,"work");File temp=new File(context.getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
   go.Seq.setContext(context.getApplicationContext());
-  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.20");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
+  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.21");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
  }
  private ConnectivityManager cm;
  private ConnectivityManager.NetworkCallback netCallback,verificationCallback;
@@ -60,8 +61,8 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   if(intent!=null&&STOP.equals(intent.getAction())){end();return START_NOT_STICKY;}
   if("starting".equals(state)||"tunnel".equals(state)||"connected".equals(state))return START_NOT_STICKY;
   final String config=pendingConfig;pendingConfig=null;final Diagnostics.Session session=pendingDiagnostics;pendingDiagnostics=null;excluded=new HashSet<>(pendingExcluded);pendingExcluded=Collections.emptySet();
-  if(config==null){state="idle";detail="اشتراک را انتخاب کنید";stopSelf();return START_NOT_STICKY;}
-  appliedTuning=pendingTuning;pendingTuning=null;appliedSmart=pendingSmart;pendingSmart=false;
+  if(config==null){BondClient pending=pendingBond;pendingBond=null;if(pending!=null)pending.close();state="idle";detail="اشتراک را انتخاب کنید";stopSelf();return START_NOT_STICKY;}
+  bond=pendingBond;pendingBond=null;appliedTuning=pendingTuning;pendingTuning=null;appliedSmart=pendingSmart;pendingSmart=false;
   stopping=false;verifiedMs=-1;if(requestAt<=0)requestAt=SystemClock.elapsedRealtime();long g=++generation;state="starting";detail="در حال راه‌اندازی هسته";
   startForeground(17,notification(detail));
   worker.execute(()->{
@@ -69,6 +70,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
     if(stopping||g!=generation)return;
     setupCore(getApplicationContext());
     Libbox.checkConfig(config);
+    if(bond!=null)bond.start();
     if(stopping||g!=generation)return;
     server=Libbox.newCommandServer(this,this);server.start();server.startOrReloadService(config,new OverrideOptions());
     if(stopping||g!=generation)return;
@@ -110,10 +112,10 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   }
  }
  private void end(){
-  if(stopping)return;stopping=true;generation++;pendingConfig=null;pendingTuning=null;pendingSmart=false;synchronized(networkWake){networkWake.notifyAll();}state="stopping";detail="در حال قطع اتصال";
+  if(stopping)return;stopping=true;generation++;pendingConfig=null;pendingTuning=null;pendingSmart=false;BondClient pending=pendingBond;pendingBond=null;if(pending!=null)pending.close();synchronized(networkWake){networkWake.notifyAll();}state="stopping";detail="در حال قطع اتصال";
   worker.execute(()->{closeCore();state="idle";detail="متصل نیست";stopForeground(true);stopSelf();});
  }
- private void closeCore(){appliedTuning=null;appliedSmart=false;diagnostics=null;started=0;requestAt=0;verifiedMs=-1;latencyMs=-1;
+ private void closeCore(){BondClient b=bond;bond=null;if(b!=null)b.close();appliedTuning=null;appliedSmart=false;diagnostics=null;started=0;requestAt=0;verifiedMs=-1;latencyMs=-1;
   CommandServer s=server;server=null;if(s!=null){try{s.closeService();}catch(Throwable ignored){}try{s.close();}catch(Throwable ignored){}}
   ParcelFileDescriptor p=tun;tun=null;if(p!=null)try{p.close();}catch(IOException ignored){}
   closeMonitor();

@@ -213,9 +213,23 @@ public final class MainActivity extends Activity {
  }
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==70&&result==RESULT_OK&&data!=null&&data.getData()!=null){receipt=data.getData();render();return;}if(request==42){if(result==RESULT_OK)startVPN();else toast("اجازه VPN داده نشد");}}
  private void startVPN(){
-  IranVpnService.requestAt=SystemClock.elapsedRealtime();
-  try{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!getPreferences(0).getBoolean("asked",false)){getPreferences(0).edit().putBoolean("asked",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},2);}SharedPreferences pref=getPreferences(0);boolean smart=pref.getBoolean("smartConnection",true);AdaptiveNetwork.Tuning tuning=smart?AdaptiveNetwork.recommend(AdaptiveNetwork.read(this)):AdaptiveNetwork.manual(pref.getInt("mtu",1400),pref.getInt("minutes",5));String base=Profiles.config(profiles,selected,pref.getBoolean("lan",false),pref.getBoolean("google",false),tuning.mtu,tuning.minutes,pref.getBoolean("iran",false));IranVpnService.pendingTuning=tuning;IranVpnService.pendingSmart=smart;
-  Diagnostics.Session session=Diagnostics.Session.create(profiles.size(),SystemClock.elapsedRealtime());IranVpnService.pendingConfig=TransportTuning.apply(Diagnostics.config(base,profiles,selected,session),pref.getInt(muxPreference(),TransportTuning.AUTO),pref.getBoolean("ecoFragment",true),currentTier(),AdaptiveNetwork.read(this));IranVpnService.pendingDiagnostics=session;IranVpnService.pendingExcluded=new HashSet<>(pref.getStringSet("excluded",Collections.emptySet()));startForegroundService(new Intent(this,IranVpnService.class));updateStatus();}catch(Exception e){IranVpnService.pendingConfig=null;IranVpnService.pendingDiagnostics=null;IranVpnService.pendingTuning=null;toast("ساخت تنظیمات اتصال ناموفق بود");}
+  IranVpnService.requestAt=SystemClock.elapsedRealtime();BondClient candidate=null;
+  try{
+   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!getPreferences(0).getBoolean("asked",false)){getPreferences(0).edit().putBoolean("asked",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},2);}
+   SharedPreferences pref=getPreferences(0);boolean smart=pref.getBoolean("smartConnection",true);AdaptiveNetwork.Tuning tuning=smart?AdaptiveNetwork.recommend(AdaptiveNetwork.read(this)):AdaptiveNetwork.manual(pref.getInt("mtu",1400),pref.getInt("minutes",5));String base=Profiles.config(profiles,selected,pref.getBoolean("lan",false),pref.getBoolean("google",false),tuning.mtu,tuning.minutes,pref.getBoolean("iran",false));
+   Diagnostics.Session session=Diagnostics.Session.create(profiles.size(),SystemClock.elapsedRealtime());
+   String config=TransportTuning.apply(Diagnostics.config(base,profiles,selected,session),pref.getInt(muxPreference(),TransportTuning.AUTO),pref.getBoolean("ecoFragment",true),currentTier(),AdaptiveNetwork.read(this));
+   if("eco".equals(currentTier())&&book!=null){
+    JSONObject bondSettings=ProfileStore.loadBond(this,book.activeId());
+    if(bondSettings!=null){
+     int[] pair=BondClient.nodes(profiles,selected);
+     if(pair==null){toast("Bonding به دو میزبان متفاوت Eco نیاز دارد؛ تنظیمات را بررسی کنید");return;}
+     candidate=new BondClient(BondClient.Config.from(bondSettings),session,pair);config=candidate.routeConfig(config);
+    }
+   }
+   IranVpnService.pendingTuning=tuning;IranVpnService.pendingSmart=smart;IranVpnService.pendingDiagnostics=session;IranVpnService.pendingExcluded=new HashSet<>(pref.getStringSet("excluded",Collections.emptySet()));IranVpnService.pendingBond=candidate;IranVpnService.pendingConfig=config;
+   startForegroundService(new Intent(this,IranVpnService.class));updateStatus();
+  }catch(Exception e){if(candidate!=null)candidate.close();IranVpnService.pendingBond=null;IranVpnService.pendingConfig=null;IranVpnService.pendingDiagnostics=null;IranVpnService.pendingTuning=null;toast("ساخت تنظیمات اتصال ناموفق بود؛ تنظیمات Bonding را بررسی کنید");}
  }
  Profiles.Quota quota=new Profiles.Quota();
  int plan=3; boolean elite=false;
@@ -362,6 +376,7 @@ public final class MainActivity extends Activity {
   orbLabel.setText(live?(s.equals("stopping")?"در حال قطع…":up?"قطع اتصال":"لغو اتصال"):"اتصال به VPN");orbLabel.setEnabled(!s.equals("stopping"));orbLabel.setTextColor(WHITE);
   long start=IranVpnService.started,sec=Math.max(0,(SystemClock.elapsedRealtime()-start)/1000);
   caption.setText(up?(IranVpnService.verifiedMs>=0?"اتصال در "+fa(String.format(Locale.US,"%.1f",IranVpnService.verifiedMs/1000d))+" ثانیه":"اینترنت تأیید شد")+(start>0?"  •  "+fa(String.format(Locale.US,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60)):""):live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای شروع اتصال را بزنید");
+  BondClient b=IranVpnService.bond;if(b!=null&&live){caption.append("\nBonding Eco • "+(b.paired.get()>0?"دو مسیر فعال":b.failures.get()>0?"مسیر ناموفق / آماده تلاش مجدد":"در انتظار ارتباط وب")+"\n"+fa("۱ ↑ "+bytes(b.up.get(0))+" ↓ "+bytes(b.down.get(0))+"  |  ۲ ↑ "+bytes(b.up.get(1))+" ↓ "+bytes(b.down.get(1))));}
   homePing.setText(up&&IranVpnService.latencyMs>=0?fa(IranVpnService.latencyMs+" ms"):"—");
  }
  LinearLayout page(String heading){LinearLayout p=pad(content,16);add(p,t(heading,27,WHITE,true));space(p,7);View line=new View(this);line.setBackground(gradient(0xff0b1528,0xff378af8,4,0));add(p,line);line.getLayoutParams().height=dp(3);space(p,18);return p;}
@@ -394,6 +409,25 @@ public final class MainActivity extends Activity {
   AdaptiveNetwork.Tuning current=IranVpnService.appliedTuning;
   smartApplied.setText(active()&&current!=null?"اتصال فعلی: MTU "+fa(""+current.mtu)+" • "+fa(current.minutes+" دقیقه")+"\nمقادیر جدید هنگام اتصال بعدی اعمال می‌شوند.":"تنظیمات در اتصال بعدی اعمال می‌شوند.");
  }
+ void bondSettings(LinearLayout p){
+  if(!"eco".equals(currentTier())||book==null)return;
+  LinearLayout c=card(p,PANEL,22);accent(c,R.drawable.atlas_signal,"IranPro Bonding • آزمایشی","تجمیع دو مسیر TCP سرویس Eco",CYAN);space(c,8);
+  final String id=book.activeId();JSONObject saved=null;try{saved=ProfileStore.loadBond(this,id);}catch(Exception e){add(c,t("خواندن تنظیمات امن ناموفق بود",12,GOLD,false));return;}
+  EditText host=new EditText(this);field(host);host.setTextColor(WHITE);host.setHintTextColor(MUTED);host.setText(saved==null?"bot1.iranpro1.site":saved.optString("host"));host.setSingleLine(true);host.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);host.setTextDirection(View.TEXT_DIRECTION_LTR);add(c,t("دامنه سرور",13,WHITE,false));add(c,host);space(c,6);
+  EditText port=new EditText(this);field(port);port.setTextColor(WHITE);port.setText(""+(saved==null?8443:saved.optInt("port",8443)));port.setSingleLine(true);port.setInputType(InputType.TYPE_CLASS_NUMBER);add(c,t("پورت TLS",13,WHITE,false));add(c,port);space(c,6);
+  EditText token=new EditText(this);field(token);token.setTextColor(WHITE);token.setHintTextColor(MUTED);token.setHint(saved==null?"کلید ۶۴ کاراکتری":"کلید ذخیره شده؛ برای تغییر وارد کنید");token.setSingleLine(true);token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);add(c,t("کلید دسترسی آزمایشی",13,WHITE,false));add(c,token);space(c,6);
+  final JSONObject existing=saved;int[] pair=BondClient.nodes(profiles,selected);
+  add(c,t(pair==null?"دو میزبان متفاوت برای Bonding لازم است":"مسیر ۱: "+profiles.get(pair[0]).label+"\nمسیر ۲: "+profiles.get(pair[1]).label,12,MUTED,false));space(c,6);
+  add(c,t("فقط TCP پورت ۸۰ و ۴۴۳؛ UDP و سایر ارتباط‌ها با روش معمول. قطع یک مسیر ممکن است ارتباط وب را قطع کند؛ برای بازگشت، Bonding را خاموش و دوباره متصل شوید. کلید فقط برای آزمون خصوصی است.",12,MUTED,false));space(c,8);
+  add(c,button(saved==null?"فعال‌سازی Bonding":"ذخیره تنظیمات Bonding",true,()->{
+   if(!accountReady())return;if(BondClient.nodes(profiles,selected)==null){toast("دو میزبان متفاوت لازم است");return;}
+   try{String key=token.getText().toString().trim();if(key.isEmpty()&&existing!=null)key=existing.optString("token");BondClient.Config cfg=new BondClient.Config(host.getText().toString(),Integer.parseInt(port.getText().toString()),key);
+    ProfileStore.saveBond(this,id,cfg.json());token.setText("");toast("برای اتصال بعدی فعال شد");go(0);
+   }catch(Exception e){toast("دامنه، پورت و کلید ۶۴ کاراکتری را بررسی کنید");}
+  }));
+  if(saved!=null){space(c,6);add(c,button("خاموش کردن Bonding",false,()->{if(!accountReady())return;try{ProfileStore.saveBond(this,id,null);go(0);toast("Bonding خاموش شد");}catch(Exception e){toast("ذخیره ناموفق بود");}}));}
+  space(p,12);
+ }
  void settingsPage(){
   LinearLayout p=page("تنظیمات اتصال");SharedPreferences pref=getPreferences(0);
   LinearLayout hero=card(p,PANEL,24);accent(hero,R.drawable.shieldline,"بهینه‌سازی هوشمند","بر اساس شبکه، MTU و شرایط گزارش‌شده توسط گوشی",CYAN);space(hero,12);
@@ -415,7 +449,7 @@ public final class MainActivity extends Activity {
   add(tuning,t("فعال‌سازی دستی فقط وقتی مناسب است که سرور از sing-box MUX پشتیبانی کند.",12,MUTED,false));
   CheckBox fragment=new CheckBox(this);fragment.setText("فرگمنت خودکار TLS برای Eco");fragment.setTextColor(WHITE);fragment.setMinHeight(dp(48));fragment.setChecked(pref.getBoolean("ecoFragment",true));add(tuning,fragment);
   add(tuning,t("برای اشتراک Eco و TLS سازگار؛ تغییرات در اتصال بعدی اعمال می‌شوند.",12,MUTED,false));
-  space(p,12);LinearLayout routing=card(p,PANEL,22);accent(routing,R.drawable.link,"قوانین مسیریابی","فقط با انتخاب خودتان تغییر می‌کنند.",MINT);space(routing,8);
+  space(p,12);bondSettings(p);LinearLayout routing=card(p,PANEL,22);accent(routing,R.drawable.link,"قوانین مسیریابی","فقط با انتخاب خودتان تغییر می‌کنند.",MINT);space(routing,8);
   CheckBox local=new CheckBox(this);local.setText("دسترسی مستقیم به شبکه محلی");local.setTextColor(WHITE);local.setMinHeight(dp(48));local.setChecked(pref.getBoolean("lan",false));add(routing,local);
   add(routing,t("مقصدهای خصوصی مثل مودم و چاپگر خارج از تونل می‌روند.",13,MUTED,false));
   CheckBox region=new CheckBox(this);region.setText("ارسال مستقیم دامنه‌های .ir");region.setTextColor(WHITE);region.setMinHeight(dp(48));region.setChecked(pref.getBoolean("iran",false));add(routing,region);
@@ -449,7 +483,7 @@ public final class MainActivity extends Activity {
    space(card,8);TextView del=button("حذف همین اشتراک",false,()->deleteAccount(id));del.setTextColor(0xffffb0ac);add(card,del);space(p,10);
   }
   space(p,10);heading(p,"تنظیمات و خدمات","");add(p,button("تنظیمات اتصال",false,this::connectionOptions));space(p,9);add(p,button("مسیریابی برنامه‌ها",false,this::appRouting));space(p,9);add(p,button("خرید اشتراک",false,()->go(5)));space(p,9);add(p,button("حریم خصوصی",false,this::privacy));
-  space(p,12);add(p,button("سفارش‌های من",false,this::showOrders));space(p,16);add(p,mid("IranPro One • Beta 20.2 • Universal\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
+  space(p,12);add(p,button("سفارش‌های من",false,this::showOrders));space(p,16);add(p,mid("IranPro One • Beta 21 • Universal\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
  }
 
  void share(String text,Uri file){

@@ -1,0 +1,64 @@
+package ir.pro.iranpro;
+import static org.junit.Assert.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import java.io.*;
+import java.net.*;
+import java.nio.file.*;
+import java.security.*;
+import java.security.cert.CertificateFactory;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.net.ssl.*;
+import org.json.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=34)
+public class BondTest {
+ @Test public void actualTwoLaneRelay()throws Exception{
+  String path=System.getenv("IRANPRO_BOND_FIXTURE");if(path==null){System.out.println("SKIP bond fixture: not configured");return;}
+  Path dir=Paths.get(path);String[] ports=new String(Files.readAllBytes(dir.resolve("ports"))).trim().split(" ");
+  StringBuilder token=new StringBuilder();for(int i=0;i<32;i++)token.append("01");
+  KeyStore ks=KeyStore.getInstance(KeyStore.getDefaultType());ks.load(null,null);
+  try(InputStream in=Files.newInputStream(dir.resolve("cert.pem"))){ks.setCertificateEntry("relay",CertificateFactory.getInstance("X.509").generateCertificate(in));}
+  TrustManagerFactory tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());tm.init(ks);
+  SSLContext ssl=SSLContext.getInstance("TLS");ssl.init(null,tm.getTrustManagers(),new SecureRandom());
+  Diagnostics.Session sess=new Diagnostics.Session(Integer.parseInt(ports[1]),2,"fixture-secret",0);
+  BondClient.Config cfg=new BondClient.Config("relay.test",Integer.parseInt(ports[0]),token.toString());
+  try(BondClient b=new BondClient(cfg,sess,new int[]{0,1},ssl.getSocketFactory());Socket client=new Socket("127.0.0.1",b.listener.getLocalPort())){
+   b.start();client.setSoTimeout(20000);DataInputStream in=new DataInputStream(client.getInputStream());DataOutputStream out=new DataOutputStream(client.getOutputStream());
+   out.write(new byte[]{5,1,2});out.flush();assertEquals(5,in.readUnsignedByte());assertEquals(2,in.readUnsignedByte());
+   byte[] pwd=b.password.getBytes("US-ASCII");out.write(new byte[]{1,4,98,111,110,100});out.writeByte(pwd.length);out.write(pwd);out.flush();assertEquals(1,in.readUnsignedByte());assertEquals(0,in.readUnsignedByte());
+   byte[] host="example.test".getBytes("US-ASCII");out.write(new byte[]{5,1,0,3});out.writeByte(host.length);out.write(host);out.writeShort(443);out.flush();
+   byte[] response=new byte[10];in.readFully(response);assertEquals(0,response[1]);
+   byte[] payload=new byte[2*1024*1024];new Random(7).nextBytes(payload);
+   ExecutorService send=Executors.newSingleThreadExecutor();
+   try{
+    Future<?> writer=send.submit(()->{try{out.write(payload);out.flush();client.shutdownOutput();}catch(IOException e){throw new UncheckedIOException(e);}});
+    ByteArrayOutputStream got=new ByteArrayOutputStream();byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)got.write(buf,0,n);
+    writer.get(20,TimeUnit.SECONDS);assertArrayEquals(payload,got.toByteArray());
+    assertTrue(b.up.get(0)>0&&b.up.get(1)>0&&b.down.get(0)>0&&b.down.get(1)>0);
+    assertEquals(payload.length,b.up.get(0)+b.up.get(1));assertEquals(payload.length,b.down.get(0)+b.down.get(1));
+    System.out.println("PASS Android Java BondClient + Python TLS relay: 2 MiB same TCP flow, byte-for-byte, both directions both lanes");
+   }finally{send.shutdownNow();}
+  }
+ }
+ @Test public void routesAndEligibility()throws Exception{
+  ArrayList<Profiles.Profile> p=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@one.example:443#One\nss://YWVzLTI1Ni1nY206dGVzdA@two.example:443#Two");
+  assertArrayEquals(new int[]{0,1},BondClient.nodes(p,-1));assertArrayEquals(new int[]{1,0},BondClient.nodes(p,1));
+  assertNull(BondClient.nodes(new ArrayList<>(p.subList(0,1)),-1));
+  StringBuilder token=new StringBuilder();for(int i=0;i<64;i++)token.append("a");
+  try(BondClient b=new BondClient(new BondClient.Config("relay.test",8443,token.toString()),new Diagnostics.Session(19997,2,"fixture",0),new int[]{0,1})){
+   String base=Diagnostics.config(Profiles.config(p,-1,false,false,1400,5),p,-1,b.session);
+   String config=b.routeConfig(base);JSONObject root=new JSONObject(config);
+   JSONArray rules=root.getJSONObject("route").getJSONArray("rules");
+   assertEquals("diagnostics",rules.getJSONObject(0).getJSONArray("inbound").getString(0));
+   JSONObject rule=rules.getJSONObject(rules.length()-1);assertEquals("tcp",rule.getString("network"));assertEquals("eco-bond",rule.getString("outbound"));assertEquals("proxy",root.getJSONObject("route").getString("final"));
+   assertEquals("proxy",root.getJSONObject("dns").getJSONArray("servers").getJSONObject(1).getString("detour"));
+   Path path=Paths.get("build/fixture/bond-config.json");Files.createDirectories(path.getParent());Files.write(path,config.getBytes("UTF-8"));
+   System.out.println("PASS two distinct hosts, authenticated local SOCKS route, existing DNS and other TCP/UDP routing preserved");
+  }
+ }
+}
