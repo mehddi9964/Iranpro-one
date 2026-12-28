@@ -6,7 +6,7 @@ android {
   applicationId 'ir.pro.iranpro.beta'
   minSdk 26
   targetSdk 34
-  versionCode 28
+  versionCode 31
   versionName '1.0.0-beta.22.2'
  }
  if (System.getenv('IRANPRO_KEYSTORE_FILE')) {
