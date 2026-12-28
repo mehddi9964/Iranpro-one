@@ -73,6 +73,7 @@ type Outbound struct {
  selection atomic.Pointer[routeSelection]
  scanNow chan struct{}
  firstScan chan struct{}
+ firstReady sync.Once
  scanCursor int
  stats *metrics
  ctx context.Context
@@ -109,7 +110,7 @@ func (o *Outbound) scanLoop(){
  first:=true
  for{
   o.scan()
-  if first{close(o.firstScan);first=false}
+  if first{o.firstReady.Do(func(){close(o.firstScan)});first=false}
   delay:=time.Minute
   if s:=o.selection.Load();s!=nil&&len(s.good)>=2{delay=5*time.Minute}
   timer:=time.NewTimer(delay)
@@ -138,11 +139,17 @@ func (o *Outbound) scan(){
    ms:=int64(-1);if e==nil{ms=max(1,time.Since(began).Milliseconds());_ = ws.CloseNow()}
    ch<-routeScore{i,ms}
   }()}
-  for range end-start{r:=<-ch;if r.ms>=0{good=append(good,r)};o.stats.mu.Lock();o.stats.tested++;o.stats.mu.Unlock()}
-  sort.SliceStable(good,func(i,j int)bool{return good[i].ms<good[j].ms})
-  if len(good)>2{good=good[:2]}
-  o.selection.Store(&routeSelection{good:append([]routeScore(nil),good...)})
+  for range end-start{
+   r:=<-ch;o.stats.mu.Lock();o.stats.tested++;o.stats.mu.Unlock()
+   if r.ms<0{continue}
+   good=append(good,r)
+   sort.SliceStable(good,func(i,j int)bool{return good[i].ms<good[j].ms})
+   if len(good)>2{good=good[:2]}
+   o.selection.Store(&routeSelection{good:append([]routeScore(nil),good...)})
+   if len(good)>=2{o.firstReady.Do(func(){close(o.firstScan)})}
+  }
  }
+ o.selection.Store(&routeSelection{good:append([]routeScore(nil),good...)})
  o.stats.mu.Lock()
  o.stats.selected=[2]string{};o.stats.pings=[2]int64{-1,-1}
  for i,r:=range good{o.stats.selected[i]=o.tags[r.index];o.stats.pings[i]=r.ms;o.stats.lanes[i]="ready"}
@@ -159,7 +166,7 @@ func (o *Outbound) DialContext(ctx context.Context,network string,destination M.
   return o.fallbackOutbound.DialContext(ctx,network,destination)
  }
  if destination.Port!=80&&destination.Port!=443{return fallback()}
- if o.selection.Load()==nil{timer:=time.NewTimer(2*time.Second);defer timer.Stop();select{case <-o.firstScan:case <-timer.C:case <-ctx.Done():return nil,ctx.Err()}}
+ if o.selection.Load()==nil{timer:=time.NewTimer(5500*time.Millisecond);defer timer.Stop();select{case <-o.firstScan:case <-timer.C:case <-ctx.Done():return nil,ctx.Err()}}
  sel:=o.selection.Load();if sel==nil||len(sel.good)<2||time.Now().UnixNano()<o.retries.Load(){return fallback()}
  select{case o.permits<-struct{}{}:default:return fallback()}
  flow,cancel:=context.WithCancel(o.ctx)
