@@ -10,13 +10,13 @@
 
 برای گوشی‌های جدید اندروید معمولاً **ARM64** مناسب است. اگر معماری دستگاه را نمی‌دانید، Universal را نصب کنید.
 
-| معماری پردازنده | مناسب برای | دانلود APK |
-| --- | --- | --- |
-| Universal | تمام معماری‌های زیر؛ حجم بیشتر | [دانلود Universal](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-Universal.apk) |
-| arm64-v8a | اکثر گوشی‌های جدید سامسونگ، شیائومی و دیگر برندها | [دانلود ARM64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-arm64-v8a.apk) |
-| armeabi-v7a | پردازنده‌ها و سیستم اندروید ARM 32 بیتی قدیمی | [دانلود ARM 32-bit](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-armeabi-v7a.apk) |
-| x86_64 | بیشتر شبیه‌سازهای ۶۴ بیتی Intel/AMD | [دانلود x86_64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-x86_64.apk) |
-| x86 | شبیه‌ساز یا دستگاه Intel 32 بیتی | [دانلود x86](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-x86.apk) |
+| معماری پردازنده | مناسب برای | حجم (MB) | دانلود APK |
+| --- | --- | ---: | --- |
+| Universal | تمام معماری‌های زیر؛ حجم بیشتر | 129.9 | [دانلود Universal](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-Universal.apk) |
+| arm64-v8a | اکثر گوشی‌های جدید سامسونگ، شیائومی و دیگر برندها | 29.7 | [دانلود ARM64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-arm64-v8a.apk) |
+| armeabi-v7a | پردازنده‌ها و سیستم اندروید ARM 32 بیتی قدیمی | 29.6 | [دانلود ARM 32-bit](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-armeabi-v7a.apk) |
+| x86_64 | بیشتر شبیه‌سازهای ۶۴ بیتی Intel/AMD | 31.6 | [دانلود x86_64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-x86_64.apk) |
+| x86 | شبیه‌ساز یا دستگاه Intel 32 بیتی | 32.6 | [دانلود x86](https://github.com/mehddi9964/Print/releases/download/iranpro-beta19/IranPro-One-Beta19-x86.apk) |
 
 [صفحه انتشار APK و فایل‌های SHA-256](https://github.com/mehddi9964/Print/releases/tag/iranpro-beta19). انتشار در مخزن خصوصی امضا انجام شده است؛ برای دانلود باید با حساب دارای دسترسی به مخزن Print وارد GitHub شوید. همه خروجی‌ها یک شناسه برنامه، نسخه و گواهی امضا دارند. روی نسخه‌های هم‌امضا از Beta 14 به بعد نصب به‌صورت به‌روزرسانی انجام می‌شود. در صورت امضای متفاوت، ابتدا لینک‌های اشتراک را خارج از برنامه به‌صورت خصوصی نگه دارید.
 
@@ -87,7 +87,7 @@ APK توسعه‌دهنده ممکن است با کلید متفاوت امضا 
 
 - تست‌های Android در Robolectric: ۷۷ چیدمان و ۷ چیدمان منو؛ مهاجرت حساب و ذخیره مستقل.
 - تست محلی sing-box: اتصال، قطع و اتصال مجدد، MUX و فرگمنت TLS با بررسی گواهی.
-- آزمون پنل با SQLite و APIهای شبیه‌سازی‌شده؛ سازگاری زنده با پنل‌ها و Telegram و تست روی گوشی واقعی هنوز نیازمند بررسی است.
+- ۲۰ تست موفق پنل با SQLite و APIهای شبیه‌سازی‌شده و آزمون نصب‌کننده؛ سازگاری زنده با پنل‌ها و Telegram و تست روی گوشی واقعی هنوز نیازمند بررسی است.
 - MUX نیازمند پشتیبانی سرور است؛ فرگمنت روی Reality/uTLS/Vision/QUIC اعمال نمی‌شود. تست سرعت دستی حدود ۵ مگابایت مصرف می‌کند. مقادیر سهمیه از اشتراک خوانده می‌شوند و الزاماً لحظه‌ای نیستند.
 
 ## مجوز
