@@ -2,12 +2,12 @@
 
 کلاینت مستقل اندروید و سامانه خصوصی مدیریت فروش سرویس‌های **IranPro Eco** و **IranPro Elite**.
 
-- اپلیکیشن: **1.0.0-beta.21.1** · Android 8 (API 26) به بالا
+- اپلیکیشن: **1.0.0-beta.22** · Android 8 (API 26) به بالا
 - وب‌پنل و ربات مدیریت: **V3.2.5** · Ubuntu 22.04 / 24.04
-- هسته: sing-box/libbox 1.14.11
+- هسته: sing-box/libbox 1.14.11 با outbound بومی IranPro Bonding
 
 ## Bonding آزمایشی فقط برای Eco
-نسخه ۲۱.۱ با WebSocket Secure (WSS) روی پورت عمومی ۴۴۳ و CDN Cloudflare سازگار است. راهنمای ارتقا و محدودیت‌ها در [bonding/README.md](bonding/README.md). کلید قبلی حفظ می‌شود، تنظیم خام TLS به WSS مهاجرت می‌کند. مسیرهای جدید در صورت شکست راه‌اندازی به Eco عادی برمی‌گردند (IP خروجی ممکن است تغییر کند). تست واقعی اینترنت کاربران بعد از نصب لازم است.
+نسخه ۲۲ از outbound بومی Go برای Bonding استفاده می‌کند و واسط SOCKS را از مسیر انتقال داده حذف کرده است. پروتکل WSS و سرور ۰.۲ بدون تغییر باقی می‌مانند. [سورس و دستور ساخت هسته](native-bonding/README.md). راهنمای ارتقا و محدودیت‌ها در [bonding/README.md](bonding/README.md). کلید قبلی حفظ می‌شود، تنظیم خام TLS به WSS مهاجرت می‌کند. مسیرهای جدید در صورت شکست راه‌اندازی به Eco عادی برمی‌گردند (IP خروجی ممکن است تغییر کند). تست واقعی اینترنت کاربران بعد از نصب لازم است.
 
 ## دانلود مستقیم APK
 
@@ -15,13 +15,13 @@
 
 | معماری پردازنده | مناسب برای | حجم (MB) | دانلود APK |
 | --- | --- | ---: | --- |
-| Universal | تمام معماری‌های زیر؛ حجم بیشتر | حدود 130 | [دانلود Universal](https://github.com/mehddi9964/Print/releases/download/iranpro-beta21.1/IranPro-One-Beta21.1-Universal.apk) |
-| arm64-v8a | اکثر گوشی‌های جدید سامسونگ، شیائومی و دیگر برندها | حدود 30 | [دانلود ARM64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta21.1/IranPro-One-Beta21.1-arm64-v8a.apk) |
-| armeabi-v7a | پردازنده‌ها و سیستم اندروید ARM 32 بیتی قدیمی | حدود 30 | [دانلود ARM 32-bit](https://github.com/mehddi9964/Print/releases/download/iranpro-beta21.1/IranPro-One-Beta21.1-armeabi-v7a.apk) |
-| x86_64 | بیشتر شبیه‌سازهای ۶۴ بیتی Intel/AMD | حدود 32 | [دانلود x86_64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta21.1/IranPro-One-Beta21.1-x86_64.apk) |
-| x86 | شبیه‌ساز یا دستگاه Intel 32 بیتی | حدود 33 | [دانلود x86](https://github.com/mehddi9964/Print/releases/download/iranpro-beta21.1/IranPro-One-Beta21.1-x86.apk) |
+| Universal | تمام معماری‌های زیر؛ حجم بیشتر | حدود 130 | [دانلود Universal](https://github.com/mehddi9964/Print/releases/download/iranpro-beta22/IranPro-One-Beta22-Universal.apk) |
+| arm64-v8a | اکثر گوشی‌های جدید سامسونگ، شیائومی و دیگر برندها | حدود 30 | [دانلود ARM64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta22/IranPro-One-Beta22-arm64-v8a.apk) |
+| armeabi-v7a | پردازنده‌ها و سیستم اندروید ARM 32 بیتی قدیمی | حدود 30 | [دانلود ARM 32-bit](https://github.com/mehddi9964/Print/releases/download/iranpro-beta22/IranPro-One-Beta22-armeabi-v7a.apk) |
+| x86_64 | بیشتر شبیه‌سازهای ۶۴ بیتی Intel/AMD | حدود 32 | [دانلود x86_64](https://github.com/mehddi9964/Print/releases/download/iranpro-beta22/IranPro-One-Beta22-x86_64.apk) |
+| x86 | شبیه‌ساز یا دستگاه Intel 32 بیتی | حدود 33 | [دانلود x86](https://github.com/mehddi9964/Print/releases/download/iranpro-beta22/IranPro-One-Beta22-x86.apk) |
 
-[صفحه انتشار APK و فایل‌های SHA-256](https://github.com/mehddi9964/Print/releases/tag/iranpro-beta21.1). انتشار در مخزن خصوصی امضا انجام شده است؛ برای دانلود باید با حساب دارای دسترسی به مخزن Print وارد GitHub شوید. همه خروجی‌ها یک شناسه برنامه، نسخه و گواهی امضا دارند. روی نسخه‌های هم‌امضا از Beta 14 به بعد نصب به‌صورت به‌روزرسانی انجام می‌شود. در صورت امضای متفاوت، ابتدا لینک‌های اشتراک را خارج از برنامه به‌صورت خصوصی نگه دارید.
+[صفحه انتشار APK و فایل‌های SHA-256](https://github.com/mehddi9964/Print/releases/tag/iranpro-beta22). انتشار در مخزن خصوصی امضا انجام شده است؛ برای دانلود باید با حساب دارای دسترسی به مخزن Print وارد GitHub شوید. همه خروجی‌ها یک شناسه برنامه، نسخه و گواهی امضا دارند. روی نسخه‌های هم‌امضا از Beta 14 به بعد نصب به‌صورت به‌روزرسانی انجام می‌شود. در صورت امضای متفاوت، ابتدا لینک‌های اشتراک را خارج از برنامه به‌صورت خصوصی نگه دارید.
 
 برای بررسی معماری از ADB استفاده کنید:
 
