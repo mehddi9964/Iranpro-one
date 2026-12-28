@@ -44,12 +44,14 @@ func (b *bondedConn) SetDeadline(t time.Time)error{_ = b.read.SetReadDeadline(t)
 func (b *bondedConn) SetReadDeadline(t time.Time)error{return b.read.SetReadDeadline(t)}
 func (b *bondedConn) SetWriteDeadline(t time.Time)error{return b.write.SetWriteDeadline(t)}
 func (b *bondedConn) Close()error{
+ _ = b.read.Close();_ = b.write.Close();b.finish();return nil
+}
+func (b *bondedConn) finish(){
  b.closeOnce.Do(func(){
-  b.cancel();_ = b.read.Close();_ = b.write.Close();_ = b.readPump.Close();_ = b.writePump.Close()
+  b.cancel();_ = b.readPump.Close();_ = b.writePump.Close()
   for _,c:=range b.lanes{_ = c.Close()}
   if b.onClose!=nil{b.onClose()}
  })
- return nil
 }
 func fullWrite(w io.Writer,p []byte)error{for len(p)>0{n,e:=w.Write(p);if e!=nil{return e};if n<=0||n>len(p){return io.ErrShortWrite};p=p[n:]};return nil}
 func writeFrame(c net.Conn,f frame)error{
@@ -62,7 +64,10 @@ func readFrame(c net.Conn)(frame,error){
  f:=frame{offset:binary.BigEndian.Uint64(p[:]),data:make([]byte,int(n))};_,e:=io.ReadFull(c,f.data);return f,e
 }
 func (b *bondedConn) run(){
- defer b.Close()
+ // On a normal half-close preserve EOF on the reader; closing its own pipe
+ // before it observes EOF can turn a successful transfer into ErrClosedPipe.
+ normal:=false
+ defer func(){if normal{b.finish()}else{_ = b.Close()}}()
  queues:=[2]chan frame{make(chan frame,12),make(chan frame,12)}
  incoming:=make(chan frame,16)
  done:=make(chan error,6)
@@ -85,6 +90,7 @@ func (b *bondedConn) run(){
  }
  worker(func()error{return reorder(b.ctx,incoming,b.readPump)})
  for i:=0;i<6;i++{select{case <-b.ctx.Done():return;case e:=<-done:if e!=nil{return}}}
+ normal=true
 }
 func reorder(ctx context.Context,in chan frame,dest net.Conn)error{
  defer dest.Close()
