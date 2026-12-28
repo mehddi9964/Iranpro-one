@@ -49,6 +49,17 @@ final class BondClient implements Closeable {
   case "connected":return "WSS برقرار";
   case "dialing":return "در حال اتصال مستقیم هسته";
   case "dial-tls-error":return "مسیر یا TLS ناموفق";
+  case "route-dial":return "اتصال به سرور مسیر ناموفق";
+  case "route-dns":return "DNS مسیر ناموفق";
+  case "route-timeout":return "اتصال مسیر زمان‌بر";
+  case "tls-ca":return "مرجع گواهی TLS نامعتبر";
+  case "tls-host":return "نام دامنه گواهی TLS نامعتبر";
+  case "tls-cert":return "اعتبار یا تاریخ گواهی TLS";
+  case "tls-timeout":return "TLS زمان‌بر";
+  case "tls-eof":return "ارتباط هنگام TLS قطع شد";
+  case "tls-error":return "دست‌دهی TLS ناموفق";
+  case "wss-upgrade":return "ارتقا به WebSocket ناموفق";
+  case "canceled":return "مسیر لغو شد";
   case "relay-io":return "ارسال به هسته ناموفق";
   case "relay-timeout":return "پاسخ هسته زمان‌بر";
   case "relay-1":return "کلید نامعتبر";

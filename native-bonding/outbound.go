@@ -14,6 +14,7 @@ import (
  "io"
  "net"
  "net/http"
+ "net/netip"
  "net/url"
  "regexp"
  "strconv"
@@ -92,12 +93,31 @@ func (o *Outbound) DialContext(ctx context.Context,network string,destination M.
  flow,cancel:=context.WithCancel(o.ctx)
  var dialers [2]dialFunc
  for i:=range o.lanes{dialers[i]=o.lanes[i].DialContext}
- lanes,e:=dialPair(ctx,flow,o.host,o.port,o.token,destination,dialers,nil,o.stats)
+ // Use the very same Android certificate store as all other sing-box TLS outbounds.
+ roots:=adapter.RootPoolFromContext(o.ctx)
+ lanes,e:=dialPair(ctx,flow,o.host,o.port,o.token,destination,dialers,roots,o.stats)
  if e!=nil{cancel();<-o.permits;o.stats.failures.Add(1);o.retries.Store(time.Now().Add(20*time.Second).UnixNano());if ctx.Err()!=nil{return nil,ctx.Err()};return fallback()}
  o.stats.active.Add(1)
  return newBondedConn(flow,cancel,lanes,&o.stats.counters,func(){o.stats.active.Add(-1);<-o.permits}),nil
 }
 type result struct {i int;c net.Conn;e error}
+func tlsStage(e error)string{
+ var unknown x509.UnknownAuthorityError;var name x509.HostnameError;var invalid x509.CertificateInvalidError
+ if errors.As(e,&unknown){return "tls-ca"}
+ if errors.As(e,&name){return "tls-host"}
+ if errors.As(e,&invalid){return "tls-cert"}
+ if errors.Is(e,context.DeadlineExceeded){return "tls-timeout"}
+ if errors.Is(e,io.EOF)||errors.Is(e,io.ErrUnexpectedEOF){return "tls-eof"}
+ var n net.Error;if errors.As(e,&n)&&n.Timeout(){return "tls-timeout"}
+ return "tls-error"
+}
+func routeStage(e error)string{
+ var dns *net.DNSError;if errors.As(e,&dns){return "route-dns"}
+ if errors.Is(e,context.Canceled){return "canceled"}
+ if errors.Is(e,context.DeadlineExceeded){return "route-timeout"}
+ var n net.Error;if errors.As(e,&n)&&n.Timeout(){return "route-timeout"}
+ return "route-dial"
+}
 func dialPair(ctx,flow context.Context,host string,port uint16,token []byte,dest M.Socksaddr,dialers [2]dialFunc,roots *x509.CertPool,stats *metrics)([2]net.Conn,error){
  var lanes [2]net.Conn
  target:=dest.AddrString();if !destRE.MatchString(target){return lanes,errors.New("invalid destination")}
@@ -119,16 +139,40 @@ func openLane(ctx,flow context.Context,host string,port uint16,token []byte,id [
  stats.set(index,"dialing")
  addr:=net.JoinHostPort(host,strconv.Itoa(int(port)))
  u:=url.URL{Scheme:"wss",Host:addr,Path:path}
- transport:=&http.Transport{Proxy:nil,ForceAttemptHTTP2:false,DisableKeepAlives:true,TLSHandshakeTimeout:8*time.Second,
- TLSClientConfig:&tls.Config{ServerName:host,MinVersion:tls.VersionTLS12,RootCAs:roots},
- DialContext:func(c context.Context,network,requested string)(net.Conn,error){
+ var stage atomic.Value;stage.Store("route-dial")
+ cfg:=&tls.Config{ServerName:host,MinVersion:tls.VersionTLS12,RootCAs:roots}
+ transport:=&http.Transport{Proxy:nil,ForceAttemptHTTP2:false,DisableKeepAlives:true,
+ TLSClientConfig:cfg,
+ DialTLSContext:func(c context.Context,network,requested string)(net.Conn,error){
   if requested!=addr{return nil,errors.New("unexpected relay address")}
-  cc,_:=adapter.ExtendContext(c);return dial(cc,N.NetworkTCP,M.ParseSocksaddrHostPort(host,port))
+  connect:=func(target M.Socksaddr)(net.Conn,error){
+   // An early VLESS connection must write the TLS ClientHello before its remote dial completes.
+   // Preserve the flow's sing-box metadata; do not make a direct network connection.
+   cc,_:=adapter.ExtendContext(ctx);cc,cancel:=context.WithTimeout(cc,7*time.Second);defer cancel()
+   raw,e:=dial(cc,N.NetworkTCP,target);if e!=nil{stage.Store(routeStage(e));return nil,e}
+   tlsConn:=tls.Client(raw,cfg.Clone())
+   if e=tlsConn.HandshakeContext(cc);e!=nil{_ = raw.Close();stage.Store(tlsStage(e));return nil,e}
+   stage.Store("wss-upgrade");return tlsConn,nil
+  }
+  connection,e:=connect(M.ParseSocksaddrHostPort(host,port));if e==nil{return connection,nil}
+  first:=stage.Load().(string)
+  if first=="tls-ca"||first=="tls-host"||first=="tls-cert"||ctx.Err()!=nil{return nil,e}
+  // Retry a resolved address through the SAME lane, keeping the original TLS SNI and verification.
+  router:=service.FromContext[adapter.DNSRouter](ctx)
+  if router==nil{return nil,e}
+  resolveCtx,cancel:=context.WithTimeout(ctx,3*time.Second)
+  addresses,de:=router.Lookup(resolveCtx,host,adapter.DNSQueryOptions{});cancel()
+  if de!=nil||len(addresses)==0{stage.Store(first);return nil,e}
+  var ip netip.Addr
+  for _,candidate:=range addresses{if candidate.IsValid()&&candidate.Is4(){ip=candidate;break}}
+  if !ip.IsValid(){ip=addresses[0]}
+  if !ip.IsValid(){return nil,e}
+  return connect(M.SocksaddrFrom(ip,port))
  }}
  defer transport.CloseIdleConnections()
  client:=&http.Client{Transport:transport,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
  ws,response,e:=websocket.Dial(ctx,u.String(),&websocket.DialOptions{HTTPClient:client,CompressionMode:websocket.CompressionDisabled})
- if e!=nil{if response!=nil{stats.set(index,fmt.Sprintf("http-%d",response.StatusCode))}else{stats.set(index,"dial-tls-error")};return nil,e}
+ if e!=nil{if response!=nil{stats.set(index,fmt.Sprintf("http-%d",response.StatusCode))}else if ctx.Err()!=nil&&stage.Load().(string)=="route-dial"{stats.set(index,routeStage(ctx.Err()))}else{stats.set(index,stage.Load().(string))};return nil,e}
  ws.SetReadLimit(65536)
  conn:=websocket.NetConn(flow,ws,websocket.MessageBinary)
  ok:=false;defer func(){if !ok{_ = ws.CloseNow()}}()
