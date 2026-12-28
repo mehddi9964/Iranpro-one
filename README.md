@@ -1,3 +1,6 @@
+## Beta 18
+Redesigned scrollable side navigation and connection settings. Smart mode uses local Android network capabilities to select MTU and automatic server-test interval at connection start; manual control remains available. Internet verification checks adapt to metered networks during the session and wake on a change of underlying network. No automatic bandwidth tests; DNS and route exclusions stay opt-in/manual. Existing tunnel MTU changes apply at next connection, not by interrupting an active tunnel. Beta 17 receipt transport and Panel 3.2.4 compatibility are retained.
+
 ## Beta 17
 Panel DNS recovery: system DNS is attempted first; if the known panel hostname fails resolution, use its owner-confirmed IPv4 address (185.179.154.166) exclusively for the sales API. HTTPS hostname, SNI and certificate validation remain intact. Existing retry and order idempotency behavior retained. Panel 3.2.4 remains compatible. If the panel changes IP, update the fallback in a future release.
 
@@ -75,5 +78,6 @@ requires exporting subscription links before uninstalling the previous build. Ne
 
 ## Beta 11 — electric blue
 Original Android Canvas animated shield: orbital lights, pulse waves, progress arc, distinct verified lock and explicit connection text; reduced motion follows system settings. Midnight blue / electric blue branding across the native screens. Home shows VPN verification RTT and duration. Live per-node HTTPS response-time probes run only on the visible configurations page while VPN is active, with a process-wide one-at-a-time gate and at most one start every 20 seconds (3/min). Visible rows are prioritized, other profiles are rotated gradually. No automatic download/upload speed tests. Disable live probes in the configurations page. No changes to the underlying sing-box configuration or proxy protocol implementation.
+
 
 

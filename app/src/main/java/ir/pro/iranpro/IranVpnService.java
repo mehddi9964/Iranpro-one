@@ -15,6 +15,9 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  static volatile long started; public static volatile String state="idle";
  public static volatile String detail="متصل نیست";
  static volatile String pendingConfig;
+ static volatile AdaptiveNetwork.Tuning pendingTuning,appliedTuning;
+ static volatile boolean pendingSmart,appliedSmart;
+ private final Object networkWake=new Object();private long networkEpoch;
  static volatile Diagnostics.Session pendingDiagnostics, diagnostics;
  static volatile Set<String> pendingExcluded=Collections.emptySet();
  static volatile long latencyMs=-1;
@@ -44,6 +47,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   if("starting".equals(state)||"tunnel".equals(state)||"connected".equals(state))return START_NOT_STICKY;
   final String config=pendingConfig;pendingConfig=null;final Diagnostics.Session session=pendingDiagnostics;pendingDiagnostics=null;excluded=new HashSet<>(pendingExcluded);pendingExcluded=Collections.emptySet();
   if(config==null){state="idle";detail="اشتراک را انتخاب کنید";stopSelf();return START_NOT_STICKY;}
+  appliedTuning=pendingTuning;pendingTuning=null;appliedSmart=pendingSmart;pendingSmart=false;
   stopping=false;long g=++generation;state="starting";detail="در حال راه‌اندازی هسته";
   startForeground(17,notification(detail));
   worker.execute(()->{
@@ -53,7 +57,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
      if(!setupDone){
       File base=new File(getFilesDir(),"core");File work=new File(base,"work");File temp=new File(getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
       go.Seq.setContext(getApplicationContext());
-      SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.11");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
+      SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.18");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
      }
     }
     Libbox.checkConfig(config);
@@ -71,6 +75,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  private void verifyLoop(long g){
   int misses=0;
   while(!stopping&&g==generation){
+   long epoch; synchronized(networkWake){epoch=networkEpoch;}
    int code=-1;long before=SystemClock.elapsedRealtime();
    try{
     Network vpn=null;for(Network n:cm.getAllNetworks()){NetworkCapabilities cap=cm.getNetworkCapabilities(n);if(cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)){vpn=n;break;}}
@@ -79,14 +84,15 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
    if(g!=generation||stopping)return;
    latencyMs=code==204?SystemClock.elapsedRealtime()-before:-1;misses=code==204?0:Math.min(3,misses+1);
    status(verifiedState(code),code==204?"متصل • اینترنت تأیید شد":"تونل فعال • بررسی مجدد اینترنت…");
-   try{Thread.sleep(code==204?60000:misses==1?5000:misses==2?10000:30000);}catch(InterruptedException e){return;}
+   int seconds=code==204?(appliedSmart?AdaptiveNetwork.recommend(AdaptiveNetwork.read(this)).verifySeconds:60):misses==1?5:misses==2?10:30;
+   try{synchronized(networkWake){if(!stopping&&g==generation&&epoch==networkEpoch)networkWake.wait(seconds*1000L);}}catch(InterruptedException e){return;}
   }
  }
  private void end(){
-  if(stopping)return;stopping=true;generation++;pendingConfig=null;state="stopping";detail="در حال قطع اتصال";
+  if(stopping)return;stopping=true;generation++;pendingConfig=null;pendingTuning=null;pendingSmart=false;synchronized(networkWake){networkWake.notifyAll();}state="stopping";detail="در حال قطع اتصال";
   worker.execute(()->{closeCore();state="idle";detail="متصل نیست";stopForeground(true);stopSelf();});
  }
- private void closeCore(){diagnostics=null;started=0;latencyMs=-1;
+ private void closeCore(){appliedTuning=null;appliedSmart=false;diagnostics=null;started=0;latencyMs=-1;
   CommandServer s=server;server=null;if(s!=null){try{s.closeService();}catch(Throwable ignored){}try{s.close();}catch(Throwable ignored){}}
   ParcelFileDescriptor p=tun;tun=null;if(p!=null)try{p.close();}catch(IOException ignored){}
   closeMonitor();
@@ -107,13 +113,8 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   ParcelFileDescriptor p=builder.establish();if(p==null)throw new IOException("VPN permission missing");
   ParcelFileDescriptor old=tun;tun=p;if(old!=null)try{old.close();}catch(Exception ignored){}return p.getFd();
  }
- private Network physical(){
-  Network active=cm.getActiveNetwork();NetworkCapabilities cap=active==null?null:cm.getNetworkCapabilities(active);
-  if(cap!=null&&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)&&!cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return active;
-  Network any=null;for(Network n:cm.getAllNetworks()){NetworkCapabilities c=cm.getNetworkCapabilities(n);if(c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)&&!c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)){if(c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))return n;if(any==null)any=n;}}
-  return any;
- }
- private synchronized void announce(){InterfaceUpdateListener l=netListener;if(l==null)return;Network n=physical();underlying=n;try{setUnderlyingNetworks(n==null?null:new Network[]{n});}catch(Exception ignored){}
+ private Network physical(){return AdaptiveNetwork.physical(cm);}
+ private synchronized void announce(){InterfaceUpdateListener l=netListener;if(l==null)return;Network n=physical();Network previous=underlying;underlying=n;if(!Objects.equals(previous,n)){synchronized(networkWake){networkEpoch++;networkWake.notifyAll();}}try{setUnderlyingNetworks(n==null?null:new Network[]{n});}catch(Exception ignored){}
   try{LinkProperties p=n==null?null:cm.getLinkProperties(n);java.net.NetworkInterface iface=p==null?null:java.net.NetworkInterface.getByName(p.getInterfaceName());
    if(iface==null){l.updateDefaultInterface("",-1,false,false);return;}
    NetworkCapabilities caps=cm.getNetworkCapabilities(n);l.updateDefaultInterface(iface.getName(),iface.getIndex(),caps!=null&&!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),false);
@@ -161,3 +162,4 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  public void setSystemProxyEnabled(boolean b){}public void serviceReload(){}public void serviceStop(){end();}
  public void triggerNativeCrash()throws Exception{throw new IOException("Disabled");}public void writeDebugMessage(String s){}
 }
+

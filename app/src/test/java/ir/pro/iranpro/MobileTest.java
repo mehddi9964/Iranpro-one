@@ -67,18 +67,34 @@ public class MobileTest {
     a.resumed=false;
     JSONObject order=new JSONObject().put("id","test-id").put("name","Test plan").put("order_code","Eco-1").put("status","fulfilled").put("gb",20).put("days",30).put("price",1000);a.saveOrder(order);
     a.quota.total=500L<<30;a.quota.download=123L<<30;a.quota.upload=15L<<30;
-    for(int page=0;page<10;page++){
+    for(int page=0;page<11;page++){
      context=Arrays.toString(s)+" page="+page;if(page==5||page==6){a.catalogBusy=true;a.salePlan=new JSONObject("{\"id\":1,\"name\":\"Test plan\",\"tier\":\"Eco\",\"price\":1000,\"gb\":20,\"days\":30}");a.catalog=new JSONArray().put(a.salePlan);}a.go(page);ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
      root.measure(View.MeasureSpec.makeMeasureSpec(s[0],View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(s[1]-64,View.MeasureSpec.EXACTLY));
      root.layout(0,0,s[0],s[1]-64);check(root);assertTrue(((ViewGroup)root).getChildAt(0).getHeight()>80);
     }
+    context=Arrays.toString(s)+" drawer";View drawer=a.drawerContent(()->{});int dw=Math.min(420,(int)(s[0]*.88f));drawer.measure(View.MeasureSpec.makeMeasureSpec(dw,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));drawer.layout(0,0,dw,drawer.getMeasuredHeight());check(drawer);
     a.go(0);for(String state:new String[]{"starting","tunnel","connected","stopping","idle","error"}){
       IranVpnService.state=state;a.updateStatus();assertEquals(state.equals("connected"),a.signal.getText().toString().equals("●  متصل"));if(state.equals("connected")){assertEquals(MainActivity.CONNECTED,a.signal.getCurrentTextColor());assertEquals("قطع اتصال",a.orbLabel.getText().toString());}
     }IranVpnService.state="idle";
    }
   }
-  assertEquals(0,errors);System.out.println("PASS 70 screen layouts");assertEquals("connected",IranVpnService.verifiedState(204));
+  assertEquals(0,errors);System.out.println("PASS 77 screen layouts and 7 menu layouts");assertEquals("connected",IranVpnService.verifiedState(204));
   for(int code:new int[]{-1,200,302,500})assertEquals("tunnel",IranVpnService.verifiedState(code));
+ }
+ @Test public void adaptiveNetworkPolicy()throws Exception{
+  AdaptiveNetwork.Tuning wifi=AdaptiveNetwork.recommend(new AdaptiveNetwork.Snapshot(AdaptiveNetwork.Kind.WIFI,false,true,1500,20000,-50));
+  assertEquals(1400,wifi.mtu);assertEquals(5,wifi.minutes);assertEquals(60,wifi.verifySeconds);
+  AdaptiveNetwork.Tuning weak=AdaptiveNetwork.recommend(new AdaptiveNetwork.Snapshot(AdaptiveNetwork.Kind.WIFI,false,true,1500,800,-85));assertEquals(1280,weak.mtu);
+  AdaptiveNetwork.Tuning mobile=AdaptiveNetwork.recommend(new AdaptiveNetwork.Snapshot(AdaptiveNetwork.Kind.CELLULAR,true,true,1500,10000,-80));
+  assertEquals(1280,mobile.mtu);assertEquals(10,mobile.minutes);assertEquals(120,mobile.verifySeconds);
+  assertEquals(1500,AdaptiveNetwork.recommend(new AdaptiveNetwork.Snapshot(AdaptiveNetwork.Kind.ETHERNET,false,true,1500,100000,Integer.MIN_VALUE)).mtu);
+  assertEquals(1280,AdaptiveNetwork.recommend(new AdaptiveNetwork.Snapshot(AdaptiveNetwork.Kind.NONE,true,false,0,0,Integer.MIN_VALUE)).mtu);
+  assertEquals(1400,AdaptiveNetwork.manual(500,99).mtu);assertEquals(5,AdaptiveNetwork.manual(500,99).minutes);
+  ArrayList<Profiles.Profile> ps=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19838");
+  JSONObject cfg=new JSONObject(Profiles.config(ps,-1,false,false,mobile.mtu,mobile.minutes,false));
+  assertEquals(1280,cfg.getJSONArray("inbounds").getJSONObject(0).getInt("mtu"));
+  assertEquals("10m",cfg.getJSONArray("outbounds").getJSONObject(1).getString("interval"));
+  System.out.println("PASS adaptive MTU and probe policy");
  }
  @Test public void autoImportPolicy()throws Exception{
   JSONObject x=new JSONObject().put("status","pending");assertTrue(MainActivity.needsStatus(x));assertFalse(MainActivity.canAutoImport(x,true,true));
@@ -155,5 +171,6 @@ public class MobileTest {
   System.out.println("PASS live ping request gate, visual states and canvas rendering");
  }
 }
+
 
 
