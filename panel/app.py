@@ -27,7 +27,7 @@ def create_app(store, password_hash, secret, secure=False):
         r.headers['Content-Security-Policy']="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:"
         return r
     @app.get('/healthz')
-    def health():return 'iranpro-panel-v3.2.2'
+    def health():return 'iranpro-panel-v3.2.3'
     @app.route('/login',methods=['GET','POST'])
     def login():
         session.setdefault('csrf',secrets.token_urlsafe(32))
@@ -181,3 +181,4 @@ if __name__=='__main__':
     token=os.getenv('BOT_TOKEN','');admins={int(x) for x in os.getenv('BOT_ADMINS','').split(',') if x.strip()}
     if token and admins:threading.Thread(target=Bot(store,token,admins).run,daemon=True).start()
     serve(app,host='127.0.0.1',port=int(os.getenv('PORT','8081')),threads=6)
+

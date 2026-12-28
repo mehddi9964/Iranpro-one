@@ -207,6 +207,35 @@ class PanelTest(unittest.TestCase):
   b.callback(q);self.assertEqual(b.state[123],'order.inbound:'+oid);self.assertEqual(self.store.order_info(oid)['status'],'pending')
   b.decide_order=Mock();b.handle({'from':{'id':123},'chat':{'id':123,'type':'private'},'text':'5'})
   b.decide_order.assert_called_once_with(123,oid,'approve',5,'telegram:123')
+ def test_bot_menu_and_web_decision_sync(self):
+  from bot import Bot
+  b=Bot(self.store,'fake',{123});b.api=Mock()
+  b.handle({'chat':{'type':'private','id':123},'from':{'id':123},'text':'/start'})
+  payload=b.api.call_args.kwargs
+  self.assertIn('IranPro One',payload['text'])
+  self.assertIn('🏠 داشبورد',payload['reply_markup']['keyboard'][0][0]['text'])
+  b.handle({'chat':{'type':'private','id':123},'from':{'id':123},'text':'📦 پلن‌ها'})
+  self.assertIn('پلن‌های فروش',b.api.call_args.kwargs['text'])
+  b.state[123]='plan.add'
+  b.handle({'chat':{'type':'private','id':123},'from':{'id':123},'text':'wrong'})
+  self.assertEqual(b.state[123],'plan.add')
+  b.handle({'chat':{'type':'private','id':123},'from':{'id':123},'text':'↩️ لغو'})
+  self.assertNotIn(123,b.state)
+  plan=self.store.add_plan('Eco live','Eco',1000,10,30,self.eco)
+  oid=str(uuid.uuid4());self.store.order_create(oid,str(uuid.uuid4()),plan,1000,'customer',b'%PDF-test','application/pdf')
+  self.store.mark_notification(oid,123,17)
+  self.store.order_decide(oid,'reject',None,'web')
+  self.assertEqual(len(self.store.terminal_notifications(123)),1)
+  b.notify_orders()
+  self.assertEqual(self.store.terminal_notifications(123),[])
+  self.assertEqual(b.api.call_args.args[0],'editMessageReplyMarkup')
+ def test_bot_notification_failure_isolated(self):
+  from bot import Bot
+  plan=self.store.add_plan('Eco live','Eco',1000,10,30,self.eco)
+  for _ in range(2):self.store.order_create(str(uuid.uuid4()),str(uuid.uuid4()),plan,1000,'customer',b'%PDF-test','application/pdf')
+  b=Bot(self.store,'fake',{123});b.send_order_receipt=Mock(side_effect=[RuntimeError('test'),None])
+  b.notify_orders()
+  self.assertEqual(b.send_order_receipt.call_count,2)
  def test_bot_rejects_non_admin(self):
   from bot import Bot
   b=Bot(self.store,'fake',{123});b.send=Mock()
@@ -218,3 +247,4 @@ class PanelTest(unittest.TestCase):
   b.send.assert_called_once()
 
 if __name__=='__main__':unittest.main()
+

@@ -1,11 +1,11 @@
-# IranPro One Panel & Bot — V3.2.2
+# IranPro One Panel & Bot — V3.2.3
 
 مدیریت خصوصی IranPro Eco (Hiddify Manager API v2) و IranPro Elite (3x-ui). همگام با اپ Android Beta 12 از طریق API فروش.
 
 ## ارتقا از V3 (بدون نصب مجدد)
 
 ```bash
-curl -fL https://raw.githubusercontent.com/mehddi9964/Iranpro-one/panel-v3.2.2/panel/update.sh -o update-iranpro.sh && sudo bash update-iranpro.sh
+curl -fL https://raw.githubusercontent.com/mehddi9964/Iranpro-one/panel-v3.2.3/panel/update.sh -o update-iranpro.sh && sudo bash update-iranpro.sh
 ```
 
 فایل انتشار SHA256 بررسی می‌شود؛ پیش از تغییر از تنظیمات، دیتابیس و کد در /root پشتیبان خصوصی تهیه می‌شود. در صورت شکست بررسی سلامت، کد قبلی برمی‌گردد (مهاجرت دیتابیس فقط افزودنی است). HTTPS، دامنه، رمز، توکن ربات و داده‌ها تغییر نمی‌کنند.
@@ -58,3 +58,7 @@ sudo bash setup-domain.sh bot1.iranpro1.site 185.179.154.166
 این اسکریپت Nginx، گواهی Let’s Encrypt، تمدید خودکار و کوکی امن را پیکربندی می‌کند و اطلاعات فعلی سرویس را نگه می‌دارد. فقط پورت‌های ۸۰ و ۴۴۳ باید قابل دسترسی باشند. پس از ورود رمز جدید با حداقل ۶ کاراکتر، نشست‌های قبلی باطل می‌شوند.
 
 رسید سفارش‌های در انتظار به‌صورت خودکار برای مدیران ثبت‌شده ربات، با دکمه‌های تأیید و عدم تأیید ارسال می‌شود. در Elite باید شناسه Inbound انتخاب شود. مدیران باید قبلاً ربات را Start کرده باشند.
+
+
+### ربات V3.2.3
+داشبورد شمارنده‌ها، منوهای مرتب، مشاهده فایل رسید، وضعیت‌های فارسی، ارسال رسید در رشته جداگانه، تلاش مجدد مستقل و پاک‌شدن دکمه‌های سفارش بررسی‌شده در وب. APK قبلی سازگار است.

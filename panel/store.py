@@ -20,6 +20,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS remote_ops(op_id TEXT PRIMARY KEY,panel_id INTEGER NOT NULL,remote_ref TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP);
             """)
+            ncols={r[1] for r in d.execute('PRAGMA table_info(order_notifications)')}
+            if 'cleared' not in ncols:d.execute('ALTER TABLE order_notifications ADD COLUMN cleared INTEGER NOT NULL DEFAULT 0')
             cols={r[1] for r in d.execute('PRAGMA table_info(configs)')}
             if 'remote_ref' not in cols:d.execute('ALTER TABLE configs ADD COLUMN remote_ref TEXT')
             if 'remote_inbound' not in cols:d.execute('ALTER TABLE configs ADD COLUMN remote_inbound INTEGER')
@@ -219,7 +221,7 @@ class Store:
         if r['status']=='fulfilled' and r['config_id']:result['subscription']=self.link(r['config_id'])
         return result
     def pending_notifications(self,admin_id):
-        with self.db() as d:return [dict(r) for r in d.execute("SELECT id,customer,plan_name,tier,price,gb,days,receipt_id FROM app_orders o WHERE status='pending' AND NOT EXISTS(SELECT 1 FROM order_notifications n WHERE n.order_id=o.id AND n.admin_id=?) ORDER BY created LIMIT 3",(int(admin_id),))]
+        with self.db() as d:return [dict(r) for r in d.execute("SELECT id,customer,plan_name,tier,price,gb,days,receipt_id FROM app_orders o WHERE status='pending' AND NOT EXISTS(SELECT 1 FROM order_notifications n WHERE n.order_id=o.id AND n.admin_id=?) ORDER BY created LIMIT 30",(int(admin_id),))]
     def mark_notification(self,oid,admin_id,message_id):
         with self.db() as d:d.execute('INSERT OR IGNORE INTO order_notifications(order_id,admin_id,message_id) VALUES(?,?,?)',(str(uuid.UUID(oid)),int(admin_id),int(message_id)))
     def order_info(self,oid):
@@ -227,7 +229,21 @@ class Store:
         if not r:raise ValueError('سفارش یافت نشد.')
         return dict(r)
     def notification_messages(self,oid):
-        with self.db() as d:return [dict(r) for r in d.execute('SELECT admin_id,message_id FROM order_notifications WHERE order_id=?',(str(uuid.UUID(oid)),))]
+        with self.db() as d:return [dict(r) for r in d.execute('SELECT admin_id,message_id FROM order_notifications WHERE order_id=? AND cleared=0',(str(uuid.UUID(oid)),))]
+    def bot_stats(self):
+        with self.db() as d:
+            result={k:d.execute('SELECT count(*) FROM '+k).fetchone()[0] for k in ('panels','plans','configs')}
+            result['pending']=d.execute("SELECT count(*) FROM app_orders WHERE status='pending'").fetchone()[0]
+            result['receipts']=d.execute("SELECT count(*) FROM receipts WHERE status='pending'").fetchone()[0]
+            return result
+    def order_details(self,oid):
+        with self.db() as d:r=d.execute('SELECT id,customer,plan_name,tier,price,gb,days,receipt_id,status FROM app_orders WHERE id=?',(str(uuid.UUID(oid)),)).fetchone()
+        if not r:raise ValueError('سفارش یافت نشد.')
+        return dict(r)
+    def terminal_notifications(self,admin_id):
+        with self.db() as d:return [dict(r) for r in d.execute("SELECT n.order_id,n.message_id,n.admin_id,o.status FROM order_notifications n JOIN app_orders o ON o.id=n.order_id WHERE n.admin_id=? AND n.cleared=0 AND o.status!='pending' ORDER BY n.created LIMIT 20",(int(admin_id),))]
+    def mark_notification_cleared(self,oid,admin_id):
+        with self.db() as d:d.execute('UPDATE order_notifications SET cleared=1 WHERE order_id=? AND admin_id=?',(str(uuid.UUID(oid)),int(admin_id)))
     def order_decide(self,oid,decision,inbound,actor,adapter=Adapter):
         oid=str(uuid.UUID(oid))
         if decision not in ('approve','reject'):raise ValueError('عملیات نامعتبر.')
@@ -260,3 +276,4 @@ def validate_name(value):
 def validate_receipt(data,mime):
     signatures={'image/jpeg':b'\xff\xd8\xff','image/png':b'\x89PNG\r\n\x1a\n','application/pdf':b'%PDF-'}
     if mime not in signatures or not data.startswith(signatures[mime]) or len(data)>8*1024*1024:raise ValueError('فایل رسید باید JPEG، PNG یا PDF و حداکثر ۸ مگابایت باشد.')
+
