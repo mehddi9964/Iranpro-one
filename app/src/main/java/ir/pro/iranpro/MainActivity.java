@@ -65,7 +65,7 @@ public final class MainActivity extends Activity {
  int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
  GradientDrawable bg(int color,int radius,int border){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1),border);return d;}
  GradientDrawable gradient(int start,int end,int radius,int border){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{start,end});d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1),border);return d;}
- TextView brand(){TextView v=mid("IranPro ONE",18,WHITE,true);android.text.SpannableString ss=new android.text.SpannableString("IranPro ONE");ss.setSpan(new android.text.style.ForegroundColorSpan(CYAN),4,7,0);ss.setSpan(new android.text.style.ForegroundColorSpan(CYAN),8,11,0);v.setText(ss);v.setTextDirection(View.TEXT_DIRECTION_LTR);v.setLetterSpacing(.025f);android.graphics.drawable.Drawable mark=getDrawable(R.drawable.ic_brand);if(mark!=null){int z=dp(30);mark.setBounds(0,0,z,z);v.setCompoundDrawables(mark,null,null,null);v.setCompoundDrawablePadding(dp(4));}return v;}
+ TextView brand(){TextView v=mid("IranPro ONE",18,WHITE,true);android.text.SpannableString ss=new android.text.SpannableString("IranPro ONE");ss.setSpan(new android.text.style.ForegroundColorSpan(CYAN),8,11,0);v.setText(ss);v.setTextDirection(View.TEXT_DIRECTION_LTR);v.setLetterSpacing(.025f);android.graphics.drawable.Drawable mark=getDrawable(R.drawable.ic_brand);if(mark!=null){int z=dp(30);mark.setBounds(0,0,z,z);v.setCompoundDrawables(mark,null,null,null);v.setCompoundDrawablePadding(dp(4));}return v;}
 
  LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
  LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
@@ -234,12 +234,13 @@ public final class MainActivity extends Activity {
  ImageView image(int id){ImageView i=new ImageView(this);i.setImageResource(id);i.setAdjustViewBounds(true);i.setScaleType(ImageView.ScaleType.FIT_CENTER);return i;}
  ImageView glyph(int id,int color){ImageView i=image(id);i.setColorFilter(color);return i;}
  void tile(LinearLayout l,int id,int color,String text,Runnable action){
-  LinearLayout c=col();c.setGravity(Gravity.CENTER);c.setPadding(0,dp(9),0,dp(9));
+  LinearLayout c=col();c.setGravity(Gravity.CENTER);c.setPadding(0,dp(6),0,dp(6));
   c.addView(glyph(id,color),new LinearLayout.LayoutParams(dp(23),dp(23)));space(c,4);if((getResources().getConfiguration().fontScale>1.35f||width()<340)&&tab!=4){c.setContentDescription(text);c.setMinimumHeight(dp(48));}else add(c,mid(text,11,color,true));
-  c.setContentDescription(text);c.setFocusable(true);c.setSelected(color==MINT);c.setMinimumHeight(dp(52));if(color==MINT)c.setBackground(gradient(0xff174b87,0xff142848,16,0xff327bc4));c.setOnClickListener(v->{press(c);action.run();});weighted(l,c);
+  c.setContentDescription(text);c.setFocusable(true);c.setSelected(color==MINT);c.setMinimumHeight(dp(52));if(color==MINT)c.setBackground(gradient(0xff0564bc,0xff07234f,13,0xff145ba8));c.setOnClickListener(v->{press(c);action.run();});weighted(l,c);
  }
  void bar(){
   LinearLayout h=row();h.setPadding(dp(13),dp(4),dp(13),dp(4));
+  if(tab==0){TextView word=brand();word.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);word.setTextSize(20);weighted(h,word);ImageView menu=glyph(R.drawable.menu,WHITE);menu.setPadding(dp(11),dp(11),dp(11),dp(11));menu.setFocusable(true);menu.setContentDescription("منو");menu.setOnClickListener(v->showNavigation());h.addView(menu,dp(48),dp(48));add(content,h);return;}
   ImageView left=glyph(tab==0?R.drawable.cart:R.drawable.arrow,MINT);left.setPadding(dp(11),dp(11),dp(11),dp(11));
   left.setFocusable(true);left.setContentDescription(tab==0?"خرید اشتراک":"بازگشت");left.setOnClickListener(v->{if(tab==0)go(5);else onBackPressed();});
   h.addView(left,dp(48),dp(48));weighted(h,new View(this));h.addView(brand(),new LinearLayout.LayoutParams(dp(Math.min(180,Math.max(76,width()-132))),-2));weighted(h,new View(this));
@@ -277,13 +278,13 @@ public final class MainActivity extends Activity {
   if(supportField!=null){draft=supportField.getText().toString();supportField=null;}if(importField!=null){importDraft=importField.getText().toString();importField=null;}
   timer=signal=mode=orbLabel=caption=homePing=liveLabel=null;smartNetwork=smartMtu=smartInterval=smartReason=smartApplied=null;orb=null;pingLabels.clear();pingTimes.clear();
   boolean changed=lastTab!=tab;int oldScroll=changed||scroll==null?0:scroll.getScrollY();lastTab=tab;
-  LinearLayout root=col();root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.setBackground(gradient(0xff0c1a31,NAVY,0,0));setContentView(root);
-  ScrollView sc=new ScrollView(this);scroll=sc;sc.setVerticalScrollBarEnabled(true);sc.setFillViewport(tab==4);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-  content=col();sc.addView(content,new FrameLayout.LayoutParams(-1,-2));int edge=dp(Math.max(0,(width()-540)/2));content.setPadding(edge,0,edge,0);space(content,10);
+  LinearLayout root=col();root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.setBackground(tab==0?bg(0xff020711,0,0):gradient(0xff0c1a31,NAVY,0,0));setContentView(root);
+  ScrollView sc=new ScrollView(this);scroll=sc;sc.setVerticalScrollBarEnabled(tab!=0);sc.setFillViewport(tab==4);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+  content=col();sc.addView(content,new FrameLayout.LayoutParams(-1,-2));int edge=dp(Math.max(0,(width()-540)/2));content.setPadding(edge,0,edge,0);space(content,tab==0?3:10);
   if(tab==0)oldState="";if(tab!=4)bar();
   switch(tab){case 0:home();break;case 1:usage();break;case 2:support();break;case 3:account();break;case 4:welcome();break;case 5:buy();break;case 6:checkout();break;case 7:servers();break;case 8:importPage();break;case 9:ordersPage();break;case 10:settingsPage();break;}
-  space(content,12);
-  if(tab!=4&&tab!=5&&tab!=6&&tab!=8&&tab!=9&&tab!=10){LinearLayout outer=pad(root,Math.max(6,(width()-540)/2));LinearLayout n=row();n.setPadding(dp(4),dp(4),dp(4),dp(4));n.setBackground(gradient(0xff10223d,0xff080f20,22,BORDER));for(int i=0;i<destinations.length;i++){final int k=destinations[i];tile(n,icons[i],tab==k?MINT:MUTED,tabs[i],()->go(k));}add(outer,n);space(root,7);}
+  space(content,tab==0?7:12);
+  if(tab!=4&&tab!=5&&tab!=6&&tab!=8&&tab!=9&&tab!=10){LinearLayout outer=pad(root,Math.max(6,(width()-540)/2));LinearLayout n=row();n.setPadding(dp(4),dp(4),dp(4),dp(4));n.setBackground(gradient(0xff0d1a31,0xff060d1b,18,0xff101f36));for(int i:new int[]{4,2,1,0}){final int k=destinations[i];tile(n,i==1?R.drawable.atlas_sliders:icons[i],tab==k?MINT:MUTED,i==1?"پیکربندی‌ها":tabs[i],()->go(k));}add(outer,n);space(root,7);}
   if(oldScroll>0)sc.post(()->sc.scrollTo(0,oldScroll));
   if(changed&&motion()){content.setAlpha(.0f);content.setTranslationY(dp(8));content.animate().alpha(1).translationY(0).setDuration(360).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();}
   updateStatus();
@@ -308,41 +309,60 @@ public final class MainActivity extends Activity {
    ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setProgress(percent);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(MINT));card.addView(bar,-1,dp(10));add(card,mid(fa(percent+"٪")+" مصرف شده",11,MUTED,false));
   }else add(card,mid(profiles.isEmpty()?"برای شروع، اشتراک وارد کنید":"سقف مصرف از پنل دریافت نشده",12,MUTED,false));
  }
- void home(){
-  LinearLayout box=pad(content,14);
-  if(book!=null&&book.active()!=null){LinearLayout account=card(box,PANEL,18);accent(account,R.drawable.user,book.active().optString("name"),AccountBook.tierLabel(currentTier())+"  •  تغییر حساب",CYAN);account.setFocusable(true);account.setOnClickListener(v->{press(account);go(3);});space(box,10);}
-  LinearLayout hero=card(box,PANEL,26);connectionCard=hero;
-  signal=mid("",23,WHITE,true);
-  orb=new ConnectionOrb(this);orb.setContentDescription("اتصال یا قطع VPN");orb.setFocusable(true);orb.setOnClickListener(v->{orb.tap();toggleConnect();});
-  int orbHeight=Math.min(300,Math.max(145,Math.min(width()-55,(getResources().getConfiguration().screenHeightDp-110)*2/5)));
-  hero.addView(orb,new LinearLayout.LayoutParams(-1,dp(orbHeight)));
-  add(hero,signal);space(hero,3);caption=mid("",12,MUTED,false);add(hero,caption);space(hero,11);
-  orbLabel=button("اتصال به VPN",true,this::toggleConnect);orbLabel.setMinHeight(dp(58));orbLabel.setTextSize(17);add(hero,orbLabel);space(hero,8);
-  add(hero,mid("نمای نمادین شبکه",10,MUTED,false));space(box,12);
-  if(profiles.isEmpty())add(box,button("ورود لینک اشتراک",true,this::importDialog));
-  else{LinearLayout server=card(box,PANEL,20);accent(server,R.drawable.link,"سرور انتخاب‌شده",selected<0?"انتخاب خودکار  •  "+fa(""+profiles.size())+" سرور":profiles.get(selected).label,CYAN);server.setFocusable(true);server.setOnClickListener(v->{press(server);serverDialog();});}
-  space(box,10);LinearLayout metrics=adaptive();homePing=metric(metrics,"پینگ اتصال","—",CYAN);metric(metrics,"حجم باقی‌مانده",bytes(quota.remaining()),WHITE);add(box,metrics);space(box,8);
-  LinearLayout more=adaptive();timer=metric(more,"مدت اتصال","—",WHITE);metric(more,"اعتبار اشتراک",days(),CONNECTED);add(box,more);
-  if(quota.total>0&&quota.used()>=0){space(box,8);LinearLayout usage=card(box,PANEL,18);int percent=(int)Math.min(100,quota.used()*100.0/quota.total);heading(usage,"مصرف اشتراک",bytes(quota.used())+" از "+bytes(quota.total));ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setProgress(percent);bar.setProgressTintList(ColorStateList.valueOf(CYAN));usage.addView(bar,-1,dp(8));}
-  space(box,12);add(box,button("خرید یا تمدید اشتراک",false,()->go(5)));
+ GradientDrawable atlasGlass(int radius,int border){return gradient(0xff10213e,0xff091326,radius,border);}
+ void atlasTap(View v,Runnable fn,String desc){v.setFocusable(true);v.setContentDescription(desc);v.setOnClickListener(x->{press(v);fn.run();});}
+ void atlasChip(LinearLayout box){
+  LinearLayout chip=row();chip.setGravity(Gravity.CENTER);chip.setPadding(dp(12),dp(4),dp(12),dp(4));chip.setBackground(atlasGlass(28,0xff305582));chip.setMinimumHeight(dp(38));
+  ImageView arrow=glyph(R.drawable.atlas_down,WHITE);chip.addView(arrow,dp(16),dp(16));gap(chip,9);
+  String name=book!=null&&book.active()!=null?book.active().optString("name"):"حساب اصلی";TextView label=mid(name,13,WHITE,true);label.setMaxLines(1);label.setEllipsize(android.text.TextUtils.TruncateAt.END);label.setMaxWidth(dp(Math.min(190,width()/2)));chip.addView(label,new LinearLayout.LayoutParams(-2,-2));gap(chip,8);
+  chip.addView(glyph(R.drawable.user,WHITE),dp(19),dp(19));gap(chip,4);
+  View dot=new View(this);dot.setBackground(bg(profiles.isEmpty()?MUTED:0xff37de9f,8,0));chip.addView(dot,dp(7),dp(7));
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.gravity=Gravity.CENTER_HORIZONTAL;box.addView(chip,lp);atlasTap(chip,()->go(3),"حساب‌ها؛ "+name);
  }
-
+ LinearLayout atlasPanel(){LinearLayout p=col();p.setBackground(atlasGlass(15,0xff213d63));p.setPadding(dp(9),dp(7),dp(9),dp(7));p.setMinimumHeight(dp(60));p.setGravity(Gravity.CENTER);return p;}
+ TextView atlasStat(LinearLayout r,String label,String value,int icon){
+  LinearLayout tile=atlasPanel(),line=row();LinearLayout txt=col();TextView heading=mid(label,11,0xffd9e7fa,false);add(txt,heading);TextView data=mid(value,18,WHITE,true);add(txt,data);weighted(line,txt);gap(line,4);line.addView(glyph(icon,0xff62ccff),dp(27),dp(27));add(tile,line);weighted(r,tile);return data;
+ }
+ void home(){
+  LinearLayout box=pad(content,10);atlasChip(box);space(box,8);
+  LinearLayout hero=col();hero.setGravity(Gravity.CENTER_HORIZONTAL);hero.setBackground(bg(0xff040a15,25,0xff315f9e));hero.setClipToOutline(true);connectionCard=hero;add(box,hero);
+  int stageWidth=Math.min(540,width())-20,stageHeight=Math.max(128,Math.round(stageWidth*330f/468f));
+  FrameLayout stage=new FrameLayout(this);hero.addView(stage,new LinearLayout.LayoutParams(-1,dp(stageHeight)));
+  orb=new ConnectionOrb(this);orb.setContentDescription("اتصال یا قطع VPN");orb.setFocusable(true);orb.setOnClickListener(v->{orb.tap();toggleConnect();});stage.addView(orb,new FrameLayout.LayoutParams(-1,-1));
+  signal=mid("",18,WHITE,true);signal.setIncludeFontPadding(false);signal.setMaxLines(1);
+  boolean inside=getResources().getConfiguration().fontScale<=1.25f&&stageWidth>=280;
+  if(inside){FrameLayout.LayoutParams label=new FrameLayout.LayoutParams(dp(Math.round(stageWidth*.36f)),-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);label.topMargin=dp(Math.round(stageHeight*.775f));stage.addView(signal,label);}
+  else add(hero,signal);
+  orbLabel=button("اتصال به VPN",false,this::toggleConnect);orbLabel.setMinHeight(dp(42));orbLabel.setPadding(dp(8),dp(6),dp(8),dp(6));orbLabel.setTextSize(16);
+  LinearLayout.LayoutParams btn=new LinearLayout.LayoutParams(dp(Math.min(280,Math.round(stageWidth*.64f))),-2);btn.gravity=Gravity.CENTER_HORIZONTAL;btn.topMargin=dp(1);hero.addView(orbLabel,btn);
+  caption=mid("",11,MUTED,false);caption.setPadding(dp(8),dp(4),dp(8),dp(4));add(hero,caption);space(hero,3);
+  space(box,8);
+  LinearLayout server=row();server.setPadding(dp(10),dp(6),dp(11),dp(6));server.setBackground(atlasGlass(16,0xff2b5b95));server.setMinimumHeight(dp(57));
+  server.addView(glyph(R.drawable.atlas_down,WHITE),dp(22),dp(22));gap(server,8);
+  LinearLayout name=col();add(name,t("انتخاب سرور",12,0xffd9e7fa,false));TextView serverName=t(profiles.isEmpty()?"افزودن اشتراک":selected<0?"انتخاب خودکار":profiles.get(selected).label,16,WHITE,true);serverName.setMaxLines(2);serverName.setEllipsize(android.text.TextUtils.TruncateAt.END);add(name,serverName);weighted(server,name);gap(server,12);server.addView(glyph(R.drawable.atlas_server,0xff59c9ff),dp(32),dp(32));add(box,server);atlasTap(server,profiles.isEmpty()?this::importDialog:this::serverDialog,"انتخاب سرور");
+  space(box,8);LinearLayout validity=adaptive();LinearLayout pill=atlasPanel();
+  String subscription=profiles.isEmpty()?"بدون اشتراک":quota.expire>0&&quota.expire<=System.currentTimeMillis()/1000?"اشتراک منقضی":quota.total>0&&quota.remaining()==0?"حجم تمام شده":quota.expire>0||quota.remaining()>0?"اشتراک فعال":"اشتراک ثبت شده";
+  boolean valid=subscription.equals("اشتراک فعال");pill.setBackground(gradient(valid?0xff104443:0xff14253a,valid?0xff082525:0xff0a1626,15,valid?0xff176661:BORDER));
+  TextView sub=mid(subscription,13,valid?CONNECTED:WHITE,true);sub.setPadding(dp(7),dp(6),dp(7),dp(6));sub.setBackground(bg(valid?0xff12524c:0xff122841,22,valid?0xff23776e:0xff213d63));
+  if(valid){android.graphics.drawable.Drawable check=getDrawable(R.drawable.atlas_check);check.setTint(CONNECTED);check.setBounds(0,0,dp(16),dp(16));sub.setCompoundDrawables(null,null,check,null);sub.setCompoundDrawablePadding(dp(5));}
+  add(pill,sub);weighted(validity,pill);gap(validity,8);atlasStat(validity,"باقی‌مانده",days(),R.drawable.atlas_calendar);add(box,validity);
+  space(box,8);LinearLayout stats=adaptive();atlasStat(stats,"حجم باقی‌مانده",bytes(quota.remaining()),R.drawable.atlas_database);gap(stats,8);homePing=atlasStat(stats,"پینگ","—",R.drawable.atlas_signal);add(box,stats);
+ }
  void updateStatus(){
   updateLiveLabel();
   if(tab==10)updateSmartPreview();
   if(signal==null)return;String s=IranVpnService.pendingConfig!=null&&!active()?"starting":IranVpnService.state;boolean up=s.equals("connected");boolean live=active()||IranVpnService.pendingConfig!=null;
-  signal.setText(up?"●  متصل":s.equals("tunnel")?"●  بررسی اینترنت":s.equals("starting")?"◉  در حال اتصال…":s.equals("stopping")?"◉  در حال قطع…":s.equals("error")?"!  خطای اتصال":"○  قطع اتصال");
-  signal.setTextColor(up?CONNECTED:live?0xff83b8ff:s.equals("error")?0xffff6d87:MUTED);
+  signal.setText(up?"متصل":s.equals("tunnel")?"بررسی اینترنت":s.equals("starting")?"در حال اتصال":s.equals("stopping")?"در حال قطع":s.equals("error")?"خطای اتصال":"قطع");
+  signal.setTextColor(up?CONNECTED:live?0xff8adfff:s.equals("error")?0xffff8fa5:MUTED);
   if(orb!=null){orb.state(s);orb.setContentDescription(up?"متصل؛ برای قطع اتصال لمس کنید":live?"در حال اتصال؛ برای لغو لمس کنید":"برای اتصال لمس کنید");}
-  if(!s.equals(oldState)){if(connectionCard!=null)connectionCard.setBackground(gradient(up?0xff113c3a:0xff152d50,0xff071120,26,up?CONNECTED:live?BLUE:BORDER));if(motion()){signal.setScaleX(.88f);signal.setScaleY(.88f);signal.setAlpha(.4f);signal.animate().scaleX(1).scaleY(1).alpha(1).setDuration(420).setInterpolator(new android.view.animation.OvershootInterpolator(.9f)).start();}
-   orbLabel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x336edaff),up?gradient(0xff174d47,0xff0a282d,18,CONNECTED):gradient(0xff277dff,0xff104ab9,16,0xff4b9dff),null));
+  if(!s.equals(oldState)){if(motion()){signal.setScaleX(.88f);signal.setScaleY(.88f);signal.setAlpha(.4f);signal.animate().scaleX(1).scaleY(1).alpha(1).setDuration(420).setInterpolator(new android.view.animation.OvershootInterpolator(.9f)).start();}
+   orbLabel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x336edaff),up?gradient(0xff22385b,0xff0e1a31,28,0xff7c9bd2):gradient(0xff194b94,0xff0a2145,28,0xff5e9ee9),null));
    if(up&&resumed&&!oldState.isEmpty())signal.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
   }oldState=s;
   orbLabel.setText(live?(s.equals("stopping")?"در حال قطع…":up?"قطع اتصال":"لغو اتصال"):"اتصال به VPN");orbLabel.setEnabled(!s.equals("stopping"));orbLabel.setTextColor(WHITE);
-  caption.setText(up?"اینترنت تأیید شد"+(IranVpnService.verifiedMs>=0?"  •  "+fa(String.format(Locale.US,"%.1f",IranVpnService.verifiedMs/1000d))+" ثانیه":""):live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای شروع، اتصال را بزنید");
-  homePing.setText(up&&IranVpnService.latencyMs>=0?fa(IranVpnService.latencyMs+" ms"):"—");
   long start=IranVpnService.started,sec=Math.max(0,(SystemClock.elapsedRealtime()-start)/1000);
-  timer.setText(live&&start>0?fa(String.format(Locale.US,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60)):"—");
+  caption.setText(up?(IranVpnService.verifiedMs>=0?"اتصال در "+fa(String.format(Locale.US,"%.1f",IranVpnService.verifiedMs/1000d))+" ثانیه":"اینترنت تأیید شد")+(start>0?"  •  "+fa(String.format(Locale.US,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60)):""):live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای شروع اتصال را بزنید");
+  homePing.setText(up&&IranVpnService.latencyMs>=0?fa(IranVpnService.latencyMs+" ms"):"—");
  }
  LinearLayout page(String heading){LinearLayout p=pad(content,16);add(p,t(heading,27,WHITE,true));space(p,7);View line=new View(this);line.setBackground(gradient(0xff0b1528,0xff378af8,4,0));add(p,line);line.getLayoutParams().height=dp(3);space(p,18);return p;}
  void refresh(){if(active()){toast("برای به‌روزرسانی ابتدا اتصال را قطع کنید");return;}if(!source.isEmpty())importData(source,true);else importDialog();}
@@ -429,7 +449,7 @@ public final class MainActivity extends Activity {
    space(card,8);TextView del=button("حذف همین اشتراک",false,()->deleteAccount(id));del.setTextColor(0xffffb0ac);add(card,del);space(p,10);
   }
   space(p,10);heading(p,"تنظیمات و خدمات","");add(p,button("تنظیمات اتصال",false,this::connectionOptions));space(p,9);add(p,button("مسیریابی برنامه‌ها",false,this::appRouting));space(p,9);add(p,button("خرید اشتراک",false,()->go(5)));space(p,9);add(p,button("حریم خصوصی",false,this::privacy));
-  space(p,12);add(p,button("سفارش‌های من",false,this::showOrders));space(p,16);add(p,mid("IranPro One • Beta 20 • Universal\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
+  space(p,12);add(p,button("سفارش‌های من",false,this::showOrders));space(p,16);add(p,mid("IranPro One • Beta 20.1 • Universal\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
  }
 
  void share(String text,Uri file){

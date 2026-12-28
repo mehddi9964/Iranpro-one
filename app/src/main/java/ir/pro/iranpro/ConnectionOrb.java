@@ -21,7 +21,7 @@ final class ConnectionOrb extends View {
   {{-168,68},{-140,72},{-126,55},{-123,40},{-115,26},{-98,19},{-83,24},{-79,42},{-60,48},{-54,59},{-82,72},{-110,78}},
   {{-82,12},{-72,11},{-61,6},{-49,1},{-35,-9},{-42,-23},{-55,-38},{-67,-55},{-75,-41},{-71,-20},{-81,-4}},
   {{-52,82},{-20,79},{-18,65},{-45,59},{-61,67}},
-  {{-12,36},{-9,44},{-1,50},{-12,58},{5,72},{35,70},{43,57},{28,39},{14,37},{5,43}},
+  {{-10,36},{-9,43},{-5,48},{-2,49},{3,51},{8,54},{8,58},{15,57},{20,60},{16,66},{25,72},{35,69},{43,60},{40,48},{29,42},{23,36},{17,40},{12,44},{9,43},{3,43},{-1,39}},{{-10,50},{-7,59},{-3,58},{1,52}},{{-25,63},{-13,66},{-15,63}},
   {{-18,34},{8,38},{32,31},{43,12},{49,-9},{34,-27},{19,-35},{7,-29},{-2,-7},{-15,9}},
   {{26,41},{45,66},{77,76},{116,75},{158,67},{178,58},{163,48},{142,44},{126,33},{121,21},{106,10},{99,15},{90,22},{78,9},{65,23},{55,25},{47,40}},
   {{113,-13},{132,-11},{145,-19},{154,-28},{143,-40},{123,-35},{113,-23}},
@@ -30,12 +30,13 @@ final class ConnectionOrb extends View {
  };
  private static final float[][] DOTS=points();
  private static boolean inside(double x,double y,double[][] poly){boolean in=false;for(int i=0,j=poly.length-1;i<poly.length;j=i++){double[] a=poly[i],b=poly[j];if((a[1]>y)!=(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])in=!in;}return in;}
- private static float[][] points(){ArrayList<float[]> list=new ArrayList<>();for(int lat=-84;lat<=84;lat+=4)for(int lon=-180;lon<180;lon+=4){
+ private static float[][] points(){ArrayList<float[]> list=new ArrayList<>();for(int lat=-84;lat<=84;lat+=2)for(int lon=-180;lon<180;lon+=2){
   boolean land=false;for(double[][] polygon:LAND)if(inside(lon,lat,polygon)){land=true;break;}
   if(!land)continue;double a=Math.toRadians(lat),b=Math.toRadians(lon);list.add(new float[]{(float)(Math.cos(a)*Math.sin(b)),(float)Math.sin(a),(float)(Math.cos(a)*Math.cos(b))});
  }return list.toArray(new float[0][]);}
- private String state="idle";private long changed=SystemClock.uptimeMillis();private float press=1f;private ValueAnimator tapAnimator;
+ private String state="idle";private boolean atlas=true;private long changed=SystemClock.uptimeMillis();private float press=1f;private ValueAnimator tapAnimator;
  ConnectionOrb(Context c){super(c);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);}
+ void atlas(boolean value){atlas=value;invalidate();}
  static int color(String s){return "connected".equals(s)?CYAN:"error".equals(s)?0xffff6d87:"idle".equals(s)?GREY:BLUE;}
  static boolean verified(String s){return "connected".equals(s);}
  void state(String value){if(!state.equals(value)){state=value;changed=SystemClock.uptimeMillis();invalidate();}}
@@ -47,37 +48,43 @@ final class ConnectionOrb extends View {
  private void ring(Canvas c,float x,float y,float r,int color,float width){stroke(color,width);c.drawCircle(x,y,r,p);}
  @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);if(visibility==VISIBLE)invalidate();}
  @Override protected void onDraw(Canvas c){
-  super.onDraw(c);float size=Math.min(getWidth()/2f,getHeight()*.49f);if(size<1)return;
+  super.onDraw(c);if(getWidth()<1||getHeight()<1)return;
   boolean animate=ValueAnimator.areAnimatorsEnabled(),up=verified(state),waiting="starting".equals(state)||"tunnel".equals(state)||"stopping".equals(state),welcome="welcome".equals(state);
-  long now=SystemClock.uptimeMillis();float t=animate?((now%36000)/36000f):.14f;int accent=color(state);
-  c.save();c.translate(getWidth()/2f,getHeight()*.46f);c.scale(size/145f,size/145f);
-  // Edge-lit sphere, subtle electric blue even when disconnected.
-  fill(0xff06132a);p.setShader(new RadialGradient(0,-21,128,new int[]{0xff082451,0xff06162f,0xff020913},new float[]{0,.73f,1},Shader.TileMode.CLAMP));c.drawCircle(0,-10,124,p);
-  fill(0xff000000);p.setShader(new RadialGradient(0,-10,145,new int[]{0x001d4fff,0x001d4fff,0x442178ff,0x001d4fff},new float[]{0,.76f,.86f,1},Shader.TileMode.CLAMP));c.drawCircle(0,-10,145,p);
-  ring(c,0,-10,124,0x99428aff,1.25f);ring(c,0,-10,128,0x253a8fff,1);
-  // Rotating orthographic projection; only the visible side of the globe is painted.
-  double angle=2*Math.PI*t;float cs=(float)Math.cos(angle),sn=(float)Math.sin(angle);
-  for(float[] d:DOTS){float x=d[0]*cs+d[2]*sn,z=d[2]*cs-d[0]*sn;float y=d[1]*.96f-z*.28f;float depth=z*.96f+d[1]*.28f;if(depth<=.035f)continue;
-   fill(alpha(0xff3f9cff,(int)(40+150*depth)));c.drawCircle(x*122,-10-y*122,.58f+.73f*depth,p);
+  long now=SystemClock.uptimeMillis();float t=animate?((now%6000)/6000f):.22f,breath=animate?(float)Math.sin(now/1700d):0;
+  int edge=up?0xff83f4d0:waiting?0xff61dfff:state.equals("error")?0xffff7494:0xff468fff;
+  c.save();
+  // Fixed atlas proportions, globe cropping and foreground shield match the approved reference.
+  float scale=Math.min(getWidth()/468f,getHeight()/330f);
+  c.translate((getWidth()-468*scale)/2f,(getHeight()-330*scale)/2f);c.scale(scale,scale);
+  c.clipRect(0,0,468,330);
+  fill(0xff061327);p.setShader(new RadialGradient(234,138,260,new int[]{0xff081a3a,0xff051127,0xff030a15},null,Shader.TileMode.CLAMP));c.drawRect(0,0,468,330,p);
+  final float cx=234,cy=232,r=232;
+  // Horizon glow. The earth is deliberately larger than the card and fades below the shield.
+  fill(0xff000000);p.setShader(new RadialGradient(cx,cy,r+18,new int[]{0x000b4eff,0x000b4eff,0x66216fff,0x000b4eff},new float[]{0,.86f,.94f,1},Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r+18,p);
+  fill(0xff061329);p.setShader(new RadialGradient(cx,cy-50,r*1.25f,new int[]{0xff051027,0xff071b40,0xff051020},new float[]{0,.74f,1},Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);
+  ring(c,cx,cy,r,0x902e80ff,6);ring(c,cx,cy,r,0xff368bff,1.8f);
+  // Fine, gently moving geographical dots. The route is illustrative only.
+  double angle=Math.toRadians(-42+2.6*breath);float cs=(float)Math.cos(angle),sn=(float)Math.sin(angle);
+  for(float[] d:DOTS){float x=d[0]*cs+d[2]*sn,z=d[2]*cs-d[0]*sn;float y=d[1]*.92f-z*.39f;float depth=z*.92f+d[1]*.39f;if(depth<=.015f)continue;
+   float dy=cy-y*(r-4);float fade=Math.max(0,Math.min(1,(313-dy)/75f));if(fade<=0)continue;
+   fill(alpha(0xff279dff,(int)((75+165*depth)*fade)));c.drawCircle(cx+x*(r-4),dy,.52f+1.05f*depth,p);
   }
-  // Schematic connection arc and restrained packet pulses; never represents actual geography.
-  route.reset();route.moveTo(-90,-40);route.cubicTo(-52,-120,53,-105,92,-21);measure.setPath(route,false);
-  stroke(alpha(0xff2e80ff,up?64:waiting?48:19),6);c.drawPath(route,p);
-  stroke(alpha(up?0xff61dfff:0xff4a95ff,up?221:waiting?145:43),1.9f);c.drawPath(route,p);
-  if(up||waiting||welcome){for(int i=0;i<3;i++){float phase=(t*(waiting?14:7)+i/3f)%1;measure.getPosTan(measure.getLength()*phase,pos,null);fill(alpha(accent,40));c.drawCircle(pos[0],pos[1],6.5f,p);fill(up?0xffb4fff2:0xff8ad9ff);c.drawCircle(pos[0],pos[1],2.7f,p);}}
-  for(int i=0;i<2;i++){float x=i==0?-90:92,y=i==0?-40:-21;ring(c,x,y,5,alpha(accent,up?160:60),1);fill(alpha(0xff72ceff,up?235:85));c.drawCircle(x,y,2.7f,p);}
-  // Shield is the focal button, below globe center to preserve geographical imagery.
-  c.translate(0,41);c.scale(press,press);int edge=up?CYAN:waiting?0xff65c9ff:state.equals("error")?0xffff6d87:0xff6297e3;
-  if(up&&animate&&now-changed<1200){float f=(now-changed)/1200f;ring(c,0,0,54+71*f,alpha(CYAN,(int)(155*(1-f))),2.5f);}
-  shield.reset();shield.moveTo(0,-58);shield.cubicTo(17,-48,32,-42,49,-38);shield.lineTo(46,8);shield.cubicTo(43,34,25,48,0,60);shield.cubicTo(-25,48,-43,34,-46,8);shield.lineTo(-49,-38);shield.cubicTo(-32,-42,-17,-48,0,-58);shield.close();
-  stroke(alpha(edge,22),13);c.drawPath(shield,p);stroke(alpha(edge,65),6);c.drawPath(shield,p);
-  fill(DEEP);p.setShader(new LinearGradient(-48,-58,45,58,new int[]{up?0xff1d574f:0xff194b8b,0xff0a1934,0xff040a17},null,Shader.TileMode.CLAMP));c.drawPath(shield,p);stroke(edge,2.8f);c.drawPath(shield,p);
-  stroke(up?0xffd7fff1:0xffb5e3ff,4.7f);
-  if(up){symbol.reset();symbol.moveTo(-18,1);symbol.lineTo(-5,14);symbol.lineTo(21,-16);c.drawPath(symbol,p);}
-  else if(waiting){rect.set(-21,-21,21,21);c.drawArc(rect,t*3600,270,false,p);}
-  else if(state.equals("error")){c.drawLine(0,-19,0,8,p);fill(0xffffa7b6);c.drawCircle(0,18,3,p);}
-  else {rect.set(-21,-21,21,21);c.drawArc(rect,-49,278,false,p);c.drawLine(0,-27,0,-1,p);}
+  fill(0xff040a15);p.setShader(new LinearGradient(0,220,0,330,new int[]{0x00040a15,0x9b040a15,0xff040a15},new float[]{0,.7f,1},Shader.TileMode.CLAMP));c.drawRect(0,220,468,330,p);
+  route.reset();route.moveTo(132,104);route.cubicTo(191,63,254,71,349,173);measure.setPath(route,false);
+  stroke(alpha(0xff126aff,up?80:waiting?60:26),15);c.drawPath(route,p);stroke(alpha(0xff2aafff,up?155:waiting?110:48),7);c.drawPath(route,p);stroke(alpha(0xff80efff,up?245:waiting?185:80),2.6f);c.drawPath(route,p);
+  if(up||waiting||welcome){for(int i=0;i<2;i++){float phase=(t*(waiting?2:1)+i*.5f)%1;measure.getPosTan(measure.getLength()*phase,pos,null);fill(0x443bc9ff);c.drawCircle(pos[0],pos[1],10,p);fill(0xffd0ffff);c.drawCircle(pos[0],pos[1],3.5f,p);}}
+  for(int i=0;i<2;i++){float x=i==0?132:349,y=i==0?104:173;fill(alpha(0xff35c5ff,up?68:35));c.drawCircle(x,y,15,p);fill(alpha(0xff6ce9ff,up?135:70));c.drawCircle(x,y,8,p);fill(alpha(0xffc7ffff,up?255:125));c.drawCircle(x,y,4.0f,p);}
+  c.translate(234,242);c.scale(press,press);
+  shield.reset();shield.moveTo(0,-80);shield.cubicTo(25,-67,50,-59,73,-53);shield.quadTo(77,-9,63,25);shield.cubicTo(49,51,25,68,0,81);shield.cubicTo(-25,68,-49,51,-63,25);shield.quadTo(-77,-9,-73,-53);shield.cubicTo(-50,-59,-25,-67,0,-80);shield.close();
+  if(up&&animate&&now-changed<1200){float f=(now-changed)/1200f;ring(c,0,0,70+65*f,alpha(edge,(int)(130*(1-f))),2.5f);}
+  stroke(alpha(edge,12),28);c.drawPath(shield,p);stroke(alpha(edge,28),16);c.drawPath(shield,p);stroke(alpha(edge,80+(int)(15*breath)),8);c.drawPath(shield,p);
+  fill(DEEP);p.setShader(new LinearGradient(-60,-65,60,78,new int[]{up?0xff144b4f:0xff113c79,0xff082132,0xff061522},null,Shader.TileMode.CLAMP));c.drawPath(shield,p);
+  stroke(edge,5);p.setShader(new LinearGradient(0,-80,0,81,new int[]{up?0xffc7ffed:0xff8adfff,edge,up?0xff45c9aa:0xff1a68e7},null,Shader.TileMode.CLAMP));c.drawPath(shield,p);
+  stroke(up?0xffb7ffe6:0xffb8e4ff,5.4f);
+  if(waiting){rect.set(-23,-48,23,-2);c.drawArc(rect,t*1440,260,false,p);}
+  else if(state.equals("error")){c.drawLine(0,-45,0,-21,p);fill(0xffffa7b6);c.drawCircle(0,-10,3,p);}
+  else{rect.set(-22,-47,22,-3);c.drawArc(rect,-48,276,false,p);c.drawLine(0,-53,0,-28,p);}
   c.restore();
-  if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(waiting?24:up?40:welcome?55:85);
+  if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(waiting?24:up?42:welcome?55:85);
  }
 }

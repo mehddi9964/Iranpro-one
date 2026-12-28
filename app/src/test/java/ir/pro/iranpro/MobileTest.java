@@ -76,12 +76,35 @@ public class MobileTest {
     }
     context=Arrays.toString(s)+" drawer";View drawer=a.drawerContent(()->{});int dw=Math.min(420,(int)(s[0]*.88f));drawer.measure(View.MeasureSpec.makeMeasureSpec(dw,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));drawer.layout(0,0,dw,drawer.getMeasuredHeight());check(drawer);
     a.go(0);for(String state:new String[]{"starting","tunnel","connected","stopping","idle","error"}){
-      IranVpnService.state=state;a.updateStatus();assertEquals(state.equals("connected"),a.signal.getText().toString().equals("●  متصل"));if(state.equals("connected")){assertEquals(MainActivity.CONNECTED,a.signal.getCurrentTextColor());assertEquals("قطع اتصال",a.orbLabel.getText().toString());}
+      IranVpnService.state=state;a.updateStatus();assertEquals(state.equals("connected"),a.signal.getText().toString().equals("متصل"));if(state.equals("connected")){assertEquals(MainActivity.CONNECTED,a.signal.getCurrentTextColor());assertEquals("قطع اتصال",a.orbLabel.getText().toString());}
     }IranVpnService.state="idle";
    }
   }
   assertEquals(0,errors);System.out.println("PASS 77 screen layouts and 7 menu layouts");assertEquals("connected",IranVpnService.verifiedState(204));
   for(int code:new int[]{-1,200,302,500})assertEquals("tunnel",IranVpnService.verifiedState(code));
+ }
+ @Test public void atlasScreenshot()throws Exception{
+  RuntimeEnvironment.setQualifiers("w393dp-h852dp-port-mdpi");RuntimeEnvironment.setFontScale(1f);
+  try(org.robolectric.android.controller.ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+   MainActivity a=ctl.get();a.resumed=false;
+   a.profiles=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@127.0.0.1:19838#🇩🇪 آلمان");
+   a.quota.total=30L<<30;a.quota.download=(long)(5.0*(1L<<30));a.quota.upload=(long)(.5*(1L<<30));a.quota.expire=System.currentTimeMillis()/1000+18*86400-60;
+   a.book=new AccountBook(null);a.book.put(AccountBook.snapshot(a.profiles,"https://sample.example/one",0,a.quota),"","حساب اصلی","eco","one",true);a.applyAccount();
+   Path out=Paths.get("build/atlas-preview");Files.createDirectories(out);
+   for(String state:new String[]{"idle","starting","connected"}){
+    IranVpnService.state=state;IranVpnService.latencyMs=128;a.go(0);a.updateStatus();
+    ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
+    root.measure(View.MeasureSpec.makeMeasureSpec(393,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(804,View.MeasureSpec.EXACTLY));root.layout(0,0,393,804);
+    a.content.animate().cancel();a.content.setAlpha(1);a.content.setTranslationY(0);a.signal.animate().cancel();a.signal.setAlpha(1);a.signal.setScaleX(1);a.signal.setScaleY(1);
+    check(root);
+    assertTrue("atlas info cards below viewport",a.homePing.getBottom()>0);
+    assertEquals("four tabs",4,((ViewGroup)((ViewGroup)((ViewGroup)root).getChildAt(1)).getChildAt(0)).getChildCount());
+    android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(393,804,android.graphics.Bitmap.Config.ARGB_8888);
+    root.draw(new android.graphics.Canvas(image));try(java.io.OutputStream stream=Files.newOutputStream(out.resolve("atlas-"+state+".png"))){image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream);}image.recycle();
+   }
+   IranVpnService.state="idle";IranVpnService.latencyMs=-1;
+  }
+  System.out.println("PASS screenshot rendering of Atlas connected, starting and idle");
  }
  @Test public void adaptiveNetworkPolicy()throws Exception{
   AdaptiveNetwork.Tuning wifi=AdaptiveNetwork.recommend(new AdaptiveNetwork.Snapshot(AdaptiveNetwork.Kind.WIFI,false,true,1500,20000,-50));
