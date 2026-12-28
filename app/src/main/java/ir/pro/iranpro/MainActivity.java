@@ -22,7 +22,7 @@ import java.net.*;
 import java.io.*;
 
 public final class MainActivity extends Activity {
- static final int NAVY=0xff030712, PANEL=0xff0a1529, PANEL2=0xff102547, MINT=0xff6edaff, WHITE=0xfff1f7ff, MUTED=0xff9aaecb, BORDER=0xff203d65, BLUE=0xff2178f4, CYAN=0xff56e6ff;
+ static final int NAVY=0xff030712, PANEL=0xff0a1529, PANEL2=0xff102547, MINT=0xff6edaff, WHITE=0xfff1f7ff, MUTED=0xff9aaecb, BORDER=0xff203d65, BLUE=0xff2178f4, CYAN=0xff56e6ff, CONNECTED=0xffa0e9c3;
  final Handler ui=new Handler(Looper.getMainLooper());
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  final ExecutorService tests=Executors.newSingleThreadExecutor();
@@ -52,20 +52,28 @@ public final class MainActivity extends Activity {
  TextView brand(){TextView v=mid("iranpro  ONE",22,WHITE,true);android.text.SpannableString ss=new android.text.SpannableString("iranpro  ONE");ss.setSpan(new android.text.style.ForegroundColorSpan(CYAN),4,7,0);ss.setSpan(new android.text.style.ForegroundColorSpan(MUTED),9,12,0);v.setText(ss);v.setLetterSpacing(.035f);return v;}
  LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
  LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
- TextView t(String s,int size,int color,boolean bold){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);v.setGravity(Gravity.RIGHT);v.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);v.setIncludeFontPadding(true);return v;}
+ TextView t(String s,int size,int color,boolean bold){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));v.setLineSpacing(dp(2),1f);v.setGravity(Gravity.RIGHT);v.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);v.setIncludeFontPadding(true);return v;}
  void add(LinearLayout p,View v){p.addView(v,new LinearLayout.LayoutParams(-1,-2));}
  void space(LinearLayout p,int h){View v=new View(this);p.addView(v,new LinearLayout.LayoutParams(1,dp(h)));}
- TextView button(String s,boolean strong,Runnable fn){TextView v=t(s,15,strong?WHITE:MINT,true);v.setGravity(Gravity.CENTER);v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x336edaff),strong?gradient(0xff277dff,0xff104ab9,16,0xff4b9dff):bg(PANEL2,16,BORDER),null));v.setPadding(dp(13),dp(13),dp(13),dp(13));v.setMinHeight(dp(48));v.setOnClickListener(x->{press(v);fn.run();});return v;}
+ TextView button(String s,boolean strong,Runnable fn){TextView v=t(s,15,strong?WHITE:MINT,true);v.setGravity(Gravity.CENTER);v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x336edaff),strong?gradient(0xff176ef4,0xff1649b6,18,0xff559eff):gradient(0xff162b48,0xff0a162b,18,BORDER),null));v.setPadding(dp(13),dp(13),dp(13),dp(13));v.setMinHeight(dp(52));v.setFocusable(true);v.setOnClickListener(x->{press(v);fn.run();});return v;}
  boolean motion(){return android.animation.ValueAnimator.areAnimatorsEnabled();}
  void press(View v){if(motion()){v.animate().cancel();v.setScaleX(.96f);v.setScaleY(.96f);v.animate().scaleX(1).scaleY(1).setDuration(180).start();}}
  LinearLayout card(LinearLayout p,int color,int radius){LinearLayout c=col();c.setBackground(gradient(color==PANEL?0xff101f36:color,color==PANEL?0xff081224:0xff0a1831,radius,BORDER));c.setPadding(dp(16),dp(16),dp(16),dp(16));add(p,c);return c;}
+ void heading(LinearLayout p,String title,String description){
+  add(p,t(title,18,WHITE,true));if(!description.isEmpty()){space(p,3);add(p,t(description,13,MUTED,false));}space(p,11);
+ }
+ void field(EditText f){f.setBackground(bg(0xff070e1c,14,BORDER));f.setPadding(dp(14),dp(12),dp(14),dp(12));f.setMinHeight(dp(54));}
+ void accent(LinearLayout parent,int icon,String title,String detail,int color){
+  LinearLayout r=row();LinearLayout info=col();add(info,t(title,16,WHITE,true));space(info,3);if(!detail.isEmpty())add(info,t(detail,13,MUTED,false));weighted(r,info);gap(r,12);
+  ImageView g=glyph(icon,color);g.setBackground(bg(0xff142e4d,15,0));g.setPadding(dp(12),dp(12),dp(12),dp(12));g.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);r.addView(g,dp(48),dp(48));add(parent,r);
+ }
  void openChannel(){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://t.me/iranpro_vpn")));}catch(Exception e){toast("باز کردن تلگرام ممکن نیست");}}
  boolean active(){String s=IranVpnService.state;return s.equals("starting")||s.equals("tunnel")||s.equals("connected")||s.equals("stopping");}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  void importDialog(){
   if(active()||testing||liveInFlight){toast("ابتدا اتصال را قطع کنید و منتظر پایان تست بمانید");return;}if(busy){toast("در حال دریافت اشتراک…");return;}
   LinearLayout wrap=col();wrap.setPadding(dp(19),dp(6),dp(19),dp(8));TextView help=t("با ورود لینک، فهرست قبلی جایگزین می‌شود. لینک HTTPS اشتراک یا کانفیگ VLESS، VMess، Trojan، Shadowsocks، Hysteria2، TUIC یا اشتراک JSON/YAML را وارد کنید.",13,MUTED,false);add(wrap,help);
-  EditText e=new EditText(this);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setHint("https://… یا vless://…");e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);e.setTextDirection(View.TEXT_DIRECTION_LTR);e.setMinLines(3);e.setMaxLines(5);e.setSelectAllOnFocus(false);add(wrap,e);
+  EditText e=new EditText(this);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setHint("https://… یا vless://…");e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);e.setTextDirection(View.TEXT_DIRECTION_LTR);e.setMinLines(3);e.setMaxLines(5);e.setSelectAllOnFocus(false);space(wrap,10);field(e);add(wrap,e);
   ScrollView form=new ScrollView(this);form.addView(wrap);new AlertDialog.Builder(this).setTitle("افزودن اشتراک").setView(form).setNegativeButton("انصراف",null).setPositiveButton("بررسی و افزودن",(d,w)->importData(e.getText().toString().trim(),false)).show();
  }
  void importData(String raw,boolean refresh){
@@ -146,8 +154,8 @@ public final class MainActivity extends Activity {
   return profiles.get(a).label.compareToIgnoreCase(profiles.get(b).label);
  }
  void servers(){
-  LinearLayout p=page("کانفیگ‌ها");add(p,t(fa(profiles.size()+" کانفیگ"),13,MUTED,false));space(p,10);
-  LinearLayout liveCard=card(p,PANEL,20);liveLabel=t("",15,CYAN,true);add(liveCard,liveLabel);updateLiveLabel();
+  LinearLayout p=page("کانفیگ‌ها");add(p,t(fa(profiles.size()+" کانفیگ")+" قابل مدیریت",14,MUTED,false));space(p,10);
+  LinearLayout liveCard=card(p,PANEL,20);accent(liveCard,R.drawable.stats,"مانیتور تأخیر","اندازه‌گیری واقعی و کم‌مصرف",CYAN);space(liveCard,9);liveLabel=t("",15,CYAN,true);add(liveCard,liveLabel);updateLiveLabel();
   Switch toggle=new Switch(this);toggle.setText("پینگ زنده");toggle.setTextColor(WHITE);toggle.setChecked(liveEnabled);toggle.setMinHeight(dp(48));toggle.setOnCheckedChangeListener((b,on)->{liveEnabled=on;getPreferences(0).edit().putBoolean("livePing",on).apply();updateLiveLabel();});add(liveCard,toggle);
   add(liveCard,t("حداکثر یک کانفیگ هر ۲۰ ثانیه • اولویت موارد روی صفحه • بدون تست خودکار سرعت",12,MUTED,false));space(p,10);
   if(profiles.isEmpty()){add(p,button("افزودن اشتراک",true,this::importDialog));return;}
@@ -158,7 +166,7 @@ public final class MainActivity extends Activity {
   ArrayList<Integer> order=new ArrayList<>();for(int i=0;i<profiles.size();i++)order.add(i);order.sort(this::compareResults);
   for(int i:order){
    Profiles.Profile node=profiles.get(i);Diagnostics.Result r=results.get(i);LinearLayout c=card(p,selected==i?0xff123867:PANEL,18);
-   add(c,t((selected==i?"✓  ":"")+node.label,16,WHITE,true));add(c,t(node.type.toUpperCase(Locale.ROOT),12,MUTED,false));space(c,9);
+   accent(c,R.drawable.link,(selected==i?"✓  ":"")+node.label,node.type.toUpperCase(Locale.ROOT),selected==i?CONNECTED:CYAN);space(c,9);
    LinearLayout m=adaptive();pingLabels.put(i,metric(m,"پینگ",latency(r),r==null||r.ping<0?MUTED:r.ping<350?CYAN:GOLD));metric(m,"دانلود",rate(r==null?-1:r.down),MINT);metric(m,"آپلود",rate(r==null?-1:r.up),MINT);add(c,m);
    space(c,4);TextView last=t("",11,MUTED,false);pingTimes.put(i,last);add(c,last);updatePingRow(i);
    space(c,8);LinearLayout actions=adaptive();weighted(actions,button(selected==i?"انتخاب‌شده":"انتخاب",selected==i,()->chooseServer(i)));gap(actions,6);weighted(actions,button("پینگ",false,()->runTests(i,false)));gap(actions,6);weighted(actions,button("تست سرعت",false,()->speedTest(i)));add(c,actions);space(p,8);
@@ -193,25 +201,25 @@ public final class MainActivity extends Activity {
  void tile(LinearLayout l,int id,int color,String text,Runnable action){
   LinearLayout c=col();c.setGravity(Gravity.CENTER);c.setPadding(0,dp(9),0,dp(9));
   c.addView(glyph(id,color),new LinearLayout.LayoutParams(dp(23),dp(23)));space(c,4);if((getResources().getConfiguration().fontScale>1.35f||width()<340)&&tab!=4){c.setContentDescription(text);c.setMinimumHeight(dp(48));}else add(c,mid(text,11,color,true));
-  if(color==MINT)c.setBackground(bg(0xff16365c,15,0));c.setOnClickListener(v->{press(c);action.run();});weighted(l,c);
+  c.setContentDescription(text);c.setFocusable(true);c.setSelected(color==MINT);c.setMinimumHeight(dp(52));if(color==MINT)c.setBackground(gradient(0xff174b87,0xff142848,16,0xff327bc4));c.setOnClickListener(v->{press(c);action.run();});weighted(l,c);
  }
  void bar(){
   LinearLayout h=row();h.setPadding(dp(13),dp(4),dp(13),dp(4));
   ImageView left=glyph(tab==0?R.drawable.cart:R.drawable.arrow,MINT);left.setPadding(dp(11),dp(11),dp(11),dp(11));
-  left.setContentDescription(tab==0?"خرید اشتراک":"بازگشت");left.setOnClickListener(v->{if(tab==0)go(5);else onBackPressed();});
+  left.setFocusable(true);left.setContentDescription(tab==0?"خرید اشتراک":"بازگشت");left.setOnClickListener(v->{if(tab==0)go(5);else onBackPressed();});
   h.addView(left,dp(48),dp(48));weighted(h,new View(this));h.addView(brand(),new LinearLayout.LayoutParams(dp(Math.min(180,Math.max(76,width()-132))),-2));weighted(h,new View(this));
-  ImageView right=glyph(R.drawable.menu,WHITE);right.setContentDescription("منو");right.setPadding(dp(11),dp(11),dp(11),dp(11));
+  ImageView right=glyph(R.drawable.menu,WHITE);right.setFocusable(true);right.setContentDescription("منو");right.setPadding(dp(11),dp(11),dp(11),dp(11));
   right.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("IranPro One").setItems(new String[]{"خانه","ورود لینک اشتراک","انتخاب سرور","خرید اشتراک","آمار مصرف","پشتیبانی","حساب من","صفحه شروع","تنظیمات اتصال"},(d,w)->{
     if(w==1)importDialog();else if(w==2)serverDialog();else if(w==8)connectionOptions();else go(new int[]{0,0,0,5,1,2,3,4}[w]);
   }).show());h.addView(right,dp(48),dp(48));add(content,h);space(content,10);
  }
  void render(){
-  if(supportField!=null){draft=supportField.getText().toString();supportField=null;}
+  if(supportField!=null){draft=supportField.getText().toString();supportField=null;}if(customerField!=null){customer=customerField.getText().toString();customerField=null;}
   timer=signal=mode=orbLabel=caption=homePing=liveLabel=null;orb=null;pingLabels.clear();pingTimes.clear();
   boolean changed=lastTab!=tab;int oldScroll=changed||scroll==null?0:scroll.getScrollY();lastTab=tab;
-  LinearLayout root=col();root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.setBackground(gradient(0xff081326,NAVY,0,0));setContentView(root);
+  LinearLayout root=col();root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.setBackground(gradient(0xff0c1a31,NAVY,0,0));setContentView(root);
   ScrollView sc=new ScrollView(this);scroll=sc;sc.setVerticalScrollBarEnabled(true);sc.setFillViewport(false);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-  content=col();sc.addView(content,new FrameLayout.LayoutParams(-1,-2));int edge=dp(Math.max(0,(width()-540)/2));content.setPadding(edge,0,edge,0);space(content,6);
+  content=col();sc.addView(content,new FrameLayout.LayoutParams(-1,-2));int edge=dp(Math.max(0,(width()-540)/2));content.setPadding(edge,0,edge,0);space(content,10);
   if(tab==0)oldState="";if(tab!=4)bar();
   switch(tab){case 0:home();break;case 1:usage();break;case 2:support();break;case 3:account();break;case 4:welcome();break;case 5:buy();break;case 6:checkout();break;case 7:servers();break;}
   space(content,12);
@@ -221,18 +229,19 @@ public final class MainActivity extends Activity {
   updateStatus();
  }
  void welcome(){
-  LinearLayout box=pad(content,16);box.setGravity(Gravity.CENTER_HORIZONTAL);space(box,12);add(box,brand());
+  LinearLayout box=pad(content,16);box.setGravity(Gravity.CENTER_HORIZONTAL);space(box,18);add(box,brand());
   ConnectionOrb welcome=new ConnectionOrb(this);welcome.state("idle");welcome.setContentDescription("نشان ایران‌پرو");box.addView(welcome,new LinearLayout.LayoutParams(-1,dp(Math.min(235,Math.max(145,getResources().getConfiguration().screenHeightDp/3)))));
-  add(box,mid("به ایران‌پرو خوش آمدید",25,WHITE,true));space(box,6);add(box,mid("اتصال امن با اشتراک شما",14,MUTED,false));space(box,18);
+  add(box,mid("به ایران‌پرو خوش آمدید",27,WHITE,true));space(box,6);add(box,mid("اتصال شخصی شما، در یک لمس",15,MUTED,false));space(box,22);
+  LinearLayout intro=card(box,PANEL,22);accent(intro,R.drawable.shieldline,"شروع اتصال","لینک اشتراک خود را وارد کنید یا پلن جدید بخرید.",CYAN);space(box,12);
   add(box,button("ورود لینک اشتراک",true,this::importDialog));space(box,10);add(box,button("خرید اشتراک",false,()->go(5)));space(box,16);
   LinearLayout shortcuts=row();tile(shortcuts,R.drawable.chat,MUTED,"پشتیبانی",()->go(2));tile(shortcuts,R.drawable.shieldline,MUTED,"حریم خصوصی",this::privacy);tile(shortcuts,R.drawable.house,MUTED,"خانه",()->go(0));add(box,shortcuts);
  }
  String fa(String s){for(int i=0;i<10;i++)s=s.replace((char)('0'+i),(char)('۰'+i));return s;}
  String bytes(long n){if(n<0)return "—";if(n==0)return "۰";return fa(String.format(Locale.US,"%.1f %s",n>=1073741824?n/1073741824d:n/1048576d,n>=1073741824?"GB":"MB"));}
  String days(){long exp=quota.expire;if(exp<=0)return "—";long diff=exp-System.currentTimeMillis()/1000;return diff<=0?"پایان یافته":fa(""+(1+(diff-1)/86400))+" روز";}
- TextView metric(LinearLayout l,String text,String val,int color){LinearLayout c=col();if(l.getOrientation()==LinearLayout.VERTICAL)space(c,6);add(c,mid(text,11,MUTED,false));space(c,4);TextView value=mid(val,15,color,true);add(c,value);weighted(l,c);return value;}
+ TextView metric(LinearLayout l,String text,String val,int color){LinearLayout c=col();c.setBackground(bg(0xff09182c,13,0xff1a3454));c.setPadding(dp(6),dp(9),dp(6),dp(9));if(l.getChildCount()>0)gap(l,5);add(c,mid(text,12,MUTED,false));space(c,5);TextView value=mid(val,16,color,true);add(c,value);weighted(l,c);return value;}
  void balance(LinearLayout parent){
-  LinearLayout card=card(parent,PANEL,20),r=adaptive();
+  LinearLayout card=card(parent,PANEL,20),r=adaptive();heading(card,"وضعیت اشتراک","");
   metric(r,"مصرف‌شده",bytes(quota.used()),WHITE);metric(r,"باقی‌مانده",bytes(quota.remaining()),MINT);metric(r,"اعتبار",days(),MINT);add(card,r);space(card,12);
   if(quota.total>0&&quota.used()>=0){
    int percent=(int)Math.min(100,quota.used()*100.0/quota.total);
@@ -241,7 +250,7 @@ public final class MainActivity extends Activity {
  }
  void home(){
   LinearLayout box=pad(content,14);LinearLayout hero=card(box,PANEL,26);
-  LinearLayout tag=row();TextView brandTag=t("IRANPRO  /  VPN",11,MUTED,true);brandTag.setGravity(Gravity.LEFT);weighted(tag,brandTag);
+  LinearLayout tag=row();TextView brandTag=t("IRANPRO  /  VPN",11,MUTED,true);brandTag.setGravity(Gravity.LEFT);weighted(tag,brandTag);TextView label=t("وضعیت اتصال",13,WHITE,true);weighted(tag,label);
   signal=mid("",22,WHITE,true);add(hero,tag);space(hero,3);
   orb=new ConnectionOrb(this);orb.setContentDescription("اتصال یا قطع VPN");orb.setFocusable(true);orb.setOnClickListener(v->{orb.tap();toggleConnect();});
   int orbHeight=Math.min(286,Math.max(175,Math.min(width()-72,getResources().getConfiguration().screenHeightDp/3)));
@@ -257,23 +266,23 @@ public final class MainActivity extends Activity {
   updateLiveLabel();
   if(signal==null)return;String s=IranVpnService.state;boolean up=s.equals("connected");boolean live=active();
   signal.setText(up?"●  متصل":s.equals("tunnel")?"●  بررسی اینترنت":s.equals("starting")?"◉  در حال اتصال…":s.equals("stopping")?"◉  در حال قطع…":s.equals("error")?"!  خطای اتصال":"○  قطع اتصال");
-  signal.setTextColor(up?CYAN:live?0xff83b8ff:s.equals("error")?0xffff6d87:MUTED);
+  signal.setTextColor(up?CONNECTED:live?0xff83b8ff:s.equals("error")?0xffff6d87:MUTED);
   if(orb!=null){orb.state(s);orb.setContentDescription(up?"متصل؛ برای قطع اتصال لمس کنید":live?"در حال اتصال؛ برای لغو لمس کنید":"برای اتصال لمس کنید");}
   if(!s.equals(oldState)){if(motion()){signal.setScaleX(.88f);signal.setScaleY(.88f);signal.setAlpha(.4f);signal.animate().scaleX(1).scaleY(1).alpha(1).setDuration(420).setInterpolator(new android.view.animation.OvershootInterpolator(.9f)).start();}
-   orbLabel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x336edaff),up?gradient(0xff123c70,0xff0b2045,16,CYAN):gradient(0xff277dff,0xff104ab9,16,0xff4b9dff),null));
+   orbLabel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x336edaff),up?gradient(0xff174d47,0xff0a282d,18,CONNECTED):gradient(0xff277dff,0xff104ab9,16,0xff4b9dff),null));
    if(up&&resumed&&!oldState.isEmpty())signal.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
   }oldState=s;
   orbLabel.setText(live?(s.equals("stopping")?"در حال قطع…":"قطع اتصال"):"اتصال به VPN");orbLabel.setTextColor(WHITE);
-  caption.setText(live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای شروع، اتصال را بزنید");
+  caption.setText(up?"اتصال اینترنت از مسیر VPN تأیید شد":live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای شروع، اتصال را بزنید");
   homePing.setText(up&&IranVpnService.latencyMs>=0?fa(IranVpnService.latencyMs+" ms"):"—");
   long start=IranVpnService.started,sec=Math.max(0,(SystemClock.elapsedRealtime()-start)/1000);
   timer.setText(live&&start>0?fa(String.format(Locale.US,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60)):"—");
  }
- LinearLayout page(String heading){LinearLayout p=pad(content,16);add(p,mid(heading,23,WHITE,true));space(p,18);return p;}
+ LinearLayout page(String heading){LinearLayout p=pad(content,16);add(p,t(heading,27,WHITE,true));space(p,7);View line=new View(this);line.setBackground(gradient(0xff0b1528,0xff378af8,4,0));add(p,line);line.getLayoutParams().height=dp(3);space(p,18);return p;}
  void refresh(){if(active()){toast("برای به‌روزرسانی ابتدا اتصال را قطع کنید");return;}if(!source.isEmpty())importData(source,true);else importDialog();}
  void usage(){
   LinearLayout p=page("آمار مصرف");balance(p);space(p,14);
-  LinearLayout c=card(p,PANEL,19),r=adaptive();metric(r,"دانلود",bytes(quota.download),WHITE);metric(r,"آپلود",bytes(quota.upload),WHITE);metric(r,"حجم کل",bytes(quota.total),MINT);add(c,r);
+  LinearLayout c=card(p,PANEL,19),r=adaptive();heading(c,"جزئیات ترافیک","مقادیر اعلام‌شده از پنل اشتراک");metric(r,"دانلود",bytes(quota.download),WHITE);metric(r,"آپلود",bytes(quota.upload),WHITE);metric(r,"حجم کل",bytes(quota.total),MINT);add(c,r);
   space(c,16);add(c,t("آخرین دریافت اطلاعات",13,MUTED,false));add(c,t(quota.updated>0?android.text.format.DateUtils.formatDateTime(this,quota.updated,android.text.format.DateUtils.FORMAT_SHOW_DATE|android.text.format.DateUtils.FORMAT_SHOW_TIME):"—",15,WHITE,true));
   space(p,14);add(p,button(source.isEmpty()?"ورود لینک اشتراک":"به‌روزرسانی اشتراک",true,this::refresh));space(p,14);
   add(p,t("آمار مربوط به زمان دریافت اشتراک است. خط تیره یعنی پنل این مقدار را اعلام نکرده است.",13,MUTED,false));
@@ -315,13 +324,13 @@ public final class MainActivity extends Activity {
    .setNegativeButton("انصراف",null).setNeutralButton("همه داخل VPN",(d,w)->pref.edit().remove("excluded").apply())
    .setPositiveButton("ذخیره",(d,w)->{pref.edit().putStringSet("excluded",chosen).apply();toast("برای اتصال بعدی ذخیره شد؛ برنامه‌های انتخابی مستقیم هستند");}).show();
  }
- void privacy(){new AlertDialog.Builder(this).setTitle("حریم خصوصی").setMessage("اشتراک روی دستگاه رمزگذاری می‌شود. در حالت خودکار، هسته برای انتخاب سرور به www.gstatic.com درخواست می‌فرستد. بررسی اینترنت و تست پینگ از همین نشانی استفاده می‌کند. تست سرعت اختیاری حدود ۵ مگابایت به speed.cloudflare.com منتقل می‌کند و از کانفیگ انتخاب‌شده عبور می‌کند. رسید فقط با انتخاب خودتان در برنامه دیگر به اشتراک گذاشته می‌شود.").setPositiveButton("بستن",null).show();}
+ void privacy(){new AlertDialog.Builder(this).setTitle("حریم خصوصی").setMessage("اشتراک روی دستگاه رمزگذاری می‌شود. در حالت خودکار، هسته برای انتخاب سرور به www.gstatic.com درخواست می‌فرستد. بررسی اینترنت و تست پینگ از همین نشانی استفاده می‌کند. تست سرعت اختیاری حدود ۵ مگابایت به speed.cloudflare.com منتقل می‌کند و از کانفیگ انتخاب‌شده عبور می‌کند. رسید فقط پس از انتخاب و ثبت شما برای پنل فروش ارسال می‌شود.").setPositiveButton("بستن",null).show();}
  void account(){
-  LinearLayout p=page("حساب من");LinearLayout c=card(p,PANEL,20);add(c,t("اشتراک این دستگاه",17,WHITE,true));space(c,7);add(c,t(fa(""+profiles.size())+" سرور  •  "+(source.isEmpty()?"محلی":"اشتراک آنلاین"),14,MINT,false));space(c,13);add(c,button("ورود لینک اشتراک",true,this::importDialog));space(c,9);add(c,button("انتخاب سرور",false,this::serverDialog));
+  LinearLayout p=page("حساب من");LinearLayout c=card(p,PANEL,20);accent(c,R.drawable.user,"اشتراک این دستگاه","مدیریت پروفایل و سرورها",CYAN);space(c,7);add(c,t(fa(""+profiles.size())+" سرور  •  "+(source.isEmpty()?"محلی":"اشتراک آنلاین"),14,MINT,false));space(c,13);add(c,button("ورود لینک اشتراک",true,this::importDialog));space(c,9);add(c,button("انتخاب سرور",false,this::serverDialog));
   if(!source.isEmpty()){space(c,9);add(c,button("به‌روزرسانی",false,this::refresh));}
-  space(p,12);add(p,button("تنظیمات اتصال",false,this::connectionOptions));space(p,9);add(p,button("مسیریابی برنامه‌ها",false,this::appRouting));space(p,9);add(p,button("خرید اشتراک",false,()->go(5)));space(p,9);add(p,button("حریم خصوصی",false,this::privacy));
+  space(p,16);heading(p,"تنظیمات و خدمات","");add(p,button("تنظیمات اتصال",false,this::connectionOptions));space(p,9);add(p,button("مسیریابی برنامه‌ها",false,this::appRouting));space(p,9);add(p,button("خرید اشتراک",false,()->go(5)));space(p,9);add(p,button("حریم خصوصی",false,this::privacy));
   if(!profiles.isEmpty()){space(p,9);TextView del=button("حذف اشتراک از دستگاه",false,()->{if(active()||busy||testing){toast("ابتدا اتصال را قطع کنید و منتظر پایان تست بمانید");return;}new AlertDialog.Builder(this).setTitle("اشتراک محلی حذف شود؟").setMessage("برای بازیابی، لینک اشتراک لازم است.").setNegativeButton("انصراف",null).setPositiveButton("حذف",(d,w)->{ProfileStore.clear(this);results.clear();profiles.clear();source="";selected=-1;quota=new Profiles.Quota();go(4);}).show();});del.setTextColor(0xffffb0ac);add(p,del);}
-  space(p,16);add(p,mid("IranPro One • Beta 11 • Universal\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
+  space(p,16);add(p,mid("IranPro One • Beta 14 • Universal\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
  }
  void share(String text,Uri file){
   Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text);
@@ -329,8 +338,8 @@ public final class MainActivity extends Activity {
   try{startActivity(Intent.createChooser(send,"انتخاب گیرنده"));}catch(Exception e){toast("برنامه‌ای برای اشتراک‌گذاری پیدا نشد");}
  }
  void support(){
-  LinearLayout p=page("پشتیبانی");LinearLayout c=card(p,PANEL,20);add(c,t("پیام به پشتیبانی",17,WHITE,true));space(c,9);
-  EditText f=new EditText(this);supportField=f;f.setText(draft);f.setGravity(Gravity.RIGHT|Gravity.TOP);f.setTextDirection(View.TEXT_DIRECTION_RTL);f.setHint("مشکل اتصال یا سؤال درباره اشتراک");f.setTextSize(15);f.setMinLines(4);f.setMaxLines(8);f.setHintTextColor(MUTED);f.setTextColor(WHITE);add(c,f);space(c,10);
+  LinearLayout p=page("پشتیبانی");LinearLayout c=card(p,PANEL,20);accent(c,R.drawable.chat,"پیام به پشتیبانی","برای راهنمایی درباره اتصال یا اشتراک",CYAN);space(c,9);
+  EditText f=new EditText(this);supportField=f;f.setText(draft);f.setGravity(Gravity.RIGHT|Gravity.TOP);f.setTextDirection(View.TEXT_DIRECTION_RTL);f.setHint("مشکل اتصال یا سؤال درباره اشتراک");f.setTextSize(15);f.setMinLines(4);f.setMaxLines(8);f.setHintTextColor(MUTED);f.setTextColor(WHITE);field(f);add(c,f);space(c,10);
   add(c,button("انتخاب گیرنده و ارسال پیام",true,()->{String msg=f.getText().toString().trim();if(msg.length()<2){toast("پیام را وارد کنید");return;}share("IranPro One • پشتیبانی\n"+msg,null);}));
   space(c,10);add(c,t("لینک خصوصی اشتراک یا رمزتان را در پیام ننویسید. این پیام به‌صورت تیکت در پنل ثبت نمی‌شود.",12,MUTED,false));space(p,14);add(p,button("کانال رسمی ایران‌پرو",false,this::openChannel));
  }
@@ -342,7 +351,7 @@ public final class MainActivity extends Activity {
   c.addView(glyph(vip?R.drawable.crown:R.drawable.leaf,color),dp(38),dp(38));space(c,9);add(c,mid(vip?"IranPro Elite":"IranPro Eco",17,WHITE,true));space(c,9);
   add(c,mid(vip?"سرویس ویژه":"سرویس اقتصادی",13,color,true));space(c,9);add(c,mid(vip?"مسیر اختصاصی":"استفاده روزمره",12,WHITE,false));space(c,15);
   TextView mark=mid(chosen?"✓  انتخاب شده":"انتخاب",12,chosen?NAVY:MUTED,true);mark.setBackground(bg(chosen?color:PANEL2,14,0));mark.setPadding(0,dp(7),0,dp(7));add(c,mark);
-  c.setOnClickListener(v->{press(c);elite=vip;receipt=null;render();});weighted(row,c);
+  c.setFocusable(true);c.setSelected(chosen);c.setContentDescription((vip?"IranPro Elite":"IranPro Eco")+(chosen?"، انتخاب شده":"، انتخاب سرویس"));c.setOnClickListener(v->{press(c);elite=vip;receipt=null;render();});weighted(row,c);
  }
  JSONArray catalog=new JSONArray();JSONObject salePlan;boolean catalogBusy=false,salesBusy=false;String catalogError="",customer="";EditText customerField;
  void refreshCatalog(){
@@ -352,13 +361,16 @@ public final class MainActivity extends Activity {
  }
  String planDetails(JSONObject p){return fa(p.optString("gb")+" GB  •  "+p.optInt("days")+" روز  •  "+p.optLong("price")+" تومان");}
  void buy(){
-  LinearLayout p=page("خرید اشتراک");LinearLayout r=adaptive();choice(r,false);gap(r,10);choice(r,true);add(p,r);
+  LinearLayout p=page("خرید اشتراک");heading(p,"سرویس خود را انتخاب کنید","پلن‌های فعال ایران‌پرو");LinearLayout r=adaptive();choice(r,false);gap(r,10);choice(r,true);add(p,r);
   space(p,14);add(p,button(catalogBusy?"در حال دریافت پلن‌ها…":"تازه‌سازی پلن‌ها",false,this::refreshCatalog));space(p,10);
   if(!catalogError.isEmpty())add(p,t(catalogError,14,GOLD,false));
   int found=0;
   for(int i=0;i<catalog.length();i++){JSONObject item=catalog.optJSONObject(i);if(item==null||!item.optString("tier").equals(elite?"Elite":"Eco"))continue;found++;
-   LinearLayout c=card(p,PANEL,18);add(c,t(item.optString("name"),18,WHITE,true));space(c,8);add(c,t(planDetails(item),15,CYAN,true));space(c,10);
+   LinearLayout c=card(p,PANEL,20);accent(c,elite?R.drawable.crown:R.drawable.leaf,item.optString("name"),elite?"IranPro Elite":"IranPro Eco",elite?GOLD:CYAN);space(c,12);
+   LinearLayout details=adaptive();metric(details,"حجم",fa(item.optString("gb")+" GB"),CYAN);metric(details,"اعتبار",fa(item.optInt("days")+" روز"),WHITE);add(c,details);space(c,10);
+   add(c,t(fa(String.format(Locale.US,"%,d",item.optLong("price")))+" تومان",21,WHITE,true));space(c,12);
    add(c,button("انتخاب و ثبت سفارش",true,()->{salePlan=item;receipt=null;customer="";go(6);}));
+   space(p,10);
   }
   if(found==0&&!catalogBusy&&catalogError.isEmpty())add(p,t("پلنی برای این سرویس ثبت نشده است.",14,MUTED,false));
   space(p,10);add(p,button("پیگیری سفارش‌های من",false,this::showOrders));space(p,10);add(p,button("کانال رسمی ایران‌پرو",false,this::openChannel));
@@ -368,9 +380,10 @@ public final class MainActivity extends Activity {
   JSONArray arr=savedOrders();JSONArray next=new JSONArray();next.put(order);for(int i=0;i<arr.length()&&next.length()<50;i++){JSONObject x=arr.optJSONObject(i);if(x!=null&&!x.optString("id").equals(order.optString("id")))next.put(x);}
   if(!getPreferences(0).edit().putString("salesOrders",next.toString()).commit())throw new IOException("Order storage");
  }
+ String shortId(String id){return id.substring(0,Math.min(id.length(),8));}
  void showOrders(){
   JSONArray arr=savedOrders();if(arr.length()==0){toast("هنوز سفارشی ثبت نشده است.");return;}
-  String[] labels=new String[arr.length()];for(int i=0;i<labels.length;i++)labels[i]=arr.optJSONObject(i).optString("name")+" • "+arr.optJSONObject(i).optString("id").substring(0,8);
+  String[] labels=new String[arr.length()];for(int i=0;i<labels.length;i++)labels[i]=arr.optJSONObject(i).optString("name")+" • "+shortId(arr.optJSONObject(i).optString("id"));
   new AlertDialog.Builder(this).setTitle("سفارش‌های من").setItems(labels,(d,w)->checkOrder(arr.optJSONObject(w))).setNegativeButton("بستن",null).show();
  }
  void checkOrder(JSONObject local){
@@ -403,12 +416,14 @@ public final class MainActivity extends Activity {
  }
  void checkout(){
   LinearLayout p=page("سفارش و پرداخت");if(salePlan==null){add(p,button("انتخاب پلن",true,()->go(5)));return;}
-  LinearLayout bill=card(p,PANEL,19);add(bill,t(salePlan.optString("name"),18,MINT,true));add(bill,t(planDetails(salePlan),15,WHITE,true));space(bill,12);
+  LinearLayout bill=card(p,PANEL,19);accent(bill,R.drawable.cart,"۱. خلاصه سفارش",salePlan.optString("name"),CYAN);space(bill,7);add(bill,t(planDetails(salePlan),15,WHITE,true));space(bill,12);
   add(bill,t("پرداخت آنلاین فعال نیست. شماره کارت و مبلغ را از فروشنده رسمی دریافت کنید و پس از پرداخت رسید را ثبت کنید.",14,MUTED,false));space(bill,10);add(bill,button("کانال رسمی ایران‌پرو",false,this::openChannel));
-  LinearLayout c=card(p,PANEL,19);add(c,t("نام و رسید پرداخت",17,WHITE,true));customerField=new EditText(this);customerField.setSingleLine(true);customerField.setHint("نام مشتری");customerField.setTextColor(WHITE);customerField.setHintTextColor(MUTED);customerField.setText(customer);add(c,customerField);space(c,9);
+  space(p,12);LinearLayout c=card(p,PANEL,19);accent(c,R.drawable.shieldline,"۲. ثبت رسید","پس از واریز مبلغ",CYAN);space(c,12);customerField=new EditText(this);customerField.setSingleLine(true);customerField.setHint("نام مشتری");customerField.setTextColor(WHITE);customerField.setHintTextColor(MUTED);customerField.setText(customer);customerField.setContentDescription("نام مشتری");field(customerField);add(c,customerField);space(c,9);
   add(c,t("تصویر یا PDF تا ۸ مگابایت؛ تصاویر خودکار فشرده و رسید در بخش‌های کوچک ارسال می‌شود.",13,MUTED,false));space(c,10);
   add(c,button(receipt==null?"انتخاب رسید":"تغییر رسید",false,()->{customer=customerField.getText().toString();Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","application/pdf"});try{startActivityForResult(pick,70);}catch(Exception e){toast("انتخاب فایل ممکن نیست");}}));
-  if(receipt!=null){space(c,10);add(c,button(salesBusy?"در حال ارسال…":"ثبت سفارش و ارسال رسید",true,this::submitOrder));}
+  if(receipt!=null){space(c,10);add(c,t("✓ فایل رسید انتخاب شد",14,CONNECTED,true));}
+  space(c,10);TextView send=button(salesBusy?"در حال ارسال…":"۳. ثبت سفارش و ارسال رسید",true,this::submitOrder);send.setEnabled(receipt!=null&&!salesBusy);send.setAlpha(send.isEnabled()?1f:.55f);add(c,send);
   space(c,10);add(c,button("پیگیری سفارش‌های من",false,this::showOrders));
  }
 }
+

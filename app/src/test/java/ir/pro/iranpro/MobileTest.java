@@ -46,7 +46,7 @@ public class MobileTest {
      root.layout(0,0,s[0],s[1]-64);check(root);assertTrue(((ViewGroup)root).getChildAt(0).getHeight()>80);
     }
     a.go(0);for(String state:new String[]{"starting","tunnel","connected","stopping","idle","error"}){
-      IranVpnService.state=state;a.updateStatus();assertEquals(state.equals("connected"),a.signal.getText().toString().equals("●  متصل"));
+      IranVpnService.state=state;a.updateStatus();assertEquals(state.equals("connected"),a.signal.getText().toString().equals("●  متصل"));if(state.equals("connected")){assertEquals(MainActivity.CONNECTED,a.signal.getCurrentTextColor());assertEquals("قطع اتصال",a.orbLabel.getText().toString());}
     }IranVpnService.state="idle";
    }
   }
@@ -124,3 +124,4 @@ public class MobileTest {
   System.out.println("PASS live ping request gate, visual states and canvas rendering");
  }
 }
+

@@ -1,3 +1,8 @@
+## Beta 14 — accessible visual refresh
+All eight screens use the IranPro midnight-blue theme, responsive cards, readable metrics, accessible touch targets and clear purchase/receipt steps. Verified VPN connection has a distinct soft mint accent and shield animation; pending and error states remain distinct. The connection core, panel API and low-data 20-second live ping budget remain unchanged.
+
+Signing: the intended Beta 14 distribution uses the existing Andishe Print certificate, verified SHA-256 `DD1EB1BBBC5FC78BEE31805AD741152A759DA032F4829DF8372ED457507E20B2`. The private key is not included in this repository. Existing IranPro builds signed with another certificate require a one-time backup and uninstall before installing Beta 14. Future updates must retain the same signing key. The public development workflow builds a test APK, not a signed Beta 14 release.
+
 # IranPro One — Android beta 1.0.0-beta.4
 
 نسخه مستقل Native Android بر مبنای طراحی اولیه خود IranPro One (سرمه‌ای و سبز نعنایی).
@@ -61,3 +66,4 @@ requires exporting subscription links before uninstalling the previous build. Ne
 
 ## Beta 11 — electric blue
 Original Android Canvas animated shield: orbital lights, pulse waves, progress arc, distinct verified lock and explicit connection text; reduced motion follows system settings. Midnight blue / electric blue branding across the native screens. Home shows VPN verification RTT and duration. Live per-node HTTPS response-time probes run only on the visible configurations page while VPN is active, with a process-wide one-at-a-time gate and at most one start every 20 seconds (3/min). Visible rows are prioritized, other profiles are rotated gradually. No automatic download/upload speed tests. Disable live probes in the configurations page. No changes to the underlying sing-box configuration or proxy protocol implementation.
+

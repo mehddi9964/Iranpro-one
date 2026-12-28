@@ -8,7 +8,7 @@ import android.view.View;
 
 /** Independent, resolution-independent motion artwork. No bitmap or network dependencies. */
 final class ConnectionOrb extends View {
- static final int BLUE=0xff287dff, CYAN=0xff56e6ff, DEEP=0xff051228, GREY=0xff55759d;
+ static final int BLUE=0xff287dff, CYAN=0xffa0e9c3, DEEP=0xff051228, GREY=0xff55759d;
  private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final RectF rect=new RectF();
  private final Path shield=new Path(),symbol=new Path();
@@ -46,7 +46,7 @@ final class ConnectionOrb extends View {
   c.scale(press*(.94f+.06f*elapsed),press*(.94f+.06f*elapsed));
   shield.reset();shield.moveTo(0,-77);shield.cubicTo(18,-62,43,-55,62,-50);shield.lineTo(59,7);shield.cubicTo(56,42,30,62,0,77);shield.cubicTo(-30,62,-56,42,-59,7);shield.lineTo(-62,-50);shield.cubicTo(-43,-55,-18,-62,0,-77);shield.close();
   stroke(alpha(accent,27),11);c.drawPath(shield,p);stroke(alpha(accent,72),5);c.drawPath(shield,p);
-  fill(DEEP);p.setShader(new LinearGradient(-58,-75,55,80,new int[]{up?0xff205eaa:0xff142c4d,0xff07182e,0xff020916},null,Shader.TileMode.CLAMP));c.drawPath(shield,p);
+  fill(DEEP);p.setShader(new LinearGradient(-58,-75,55,80,new int[]{up?0xff22665c:0xff142c4d,0xff07182e,0xff020916},null,Shader.TileMode.CLAMP));c.drawPath(shield,p);
   stroke(alpha(accent,up?255:165),2.6f);c.drawPath(shield,p);
   c.save();c.scale(.88f,.88f);stroke(0x72549eff,1);c.drawPath(shield,p);c.restore();
   c.save();c.clipPath(shield);fill(0xff142b55);p.setShader(new LinearGradient(-62,-80,15,66,new int[]{0x663fa8ff,0x00153050},null,Shader.TileMode.CLAMP));c.drawRect(-65,-80,0,78,p);p.setShader(null);c.restore();
@@ -60,6 +60,7 @@ final class ConnectionOrb extends View {
   else if(state.equals("error")){c.drawLine(0,-20,0,8,p);fill(0xffffa7b6);c.drawCircle(0,19,3.8f,p);}
   else{rect.set(-24,-24,24,24);c.drawArc(rect,-49,278,false,p);c.drawLine(0,-30,0,-1,p);}
   c.restore();
-  if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(33);
+  if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(up||waiting?33:70);
  }
 }
+
