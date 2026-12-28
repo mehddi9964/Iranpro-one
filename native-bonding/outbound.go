@@ -51,15 +51,17 @@ type metrics struct {
  selected [5]string
  pings [5]int64
  tested,total int
+ healthy,v3Healthy,activeMax int
+ flowCounts [6]int
  activePaths atomic.Int64
 }
 var latest atomic.Pointer[metrics]
 func (s *metrics) set(i int,value string){s.mu.Lock();s.lanes[i]=value;s.mu.Unlock()}
 func Status()string{
  s:=latest.Load();if s==nil{return "{}"}
- s.mu.Lock();lanes,tags,pings,tested,total:=s.lanes,s.selected,s.pings,s.tested,s.total;s.mu.Unlock()
- b,_:=json.Marshal(struct{Lanes [5]string `json:"lanes"`; Tags [5]string `json:"tags"`; Pings [5]int64 `json:"pings"`; Tested,Total int; Up,Down [5]uint64; Active,Failures,Fallback,ActivePaths int64}{
- lanes,tags,pings,tested,total,[5]uint64{s.up[0].Load(),s.up[1].Load(),s.up[2].Load(),s.up[3].Load(),s.up[4].Load()},[5]uint64{s.down[0].Load(),s.down[1].Load(),s.down[2].Load(),s.down[3].Load(),s.down[4].Load()},s.active.Load(),s.failures.Load(),s.fallback.Load(),s.activePaths.Load()})
+ s.mu.Lock();lanes,tags,pings,tested,total,healthy,v3Healthy,activeMax:=s.lanes,s.selected,s.pings,s.tested,s.total,s.healthy,s.v3Healthy,s.activeMax;s.mu.Unlock()
+ b,_:=json.Marshal(struct{Lanes [5]string `json:"lanes"`; Tags [5]string `json:"tags"`; Pings [5]int64 `json:"pings"`; Tested,Total,Healthy,V3Healthy,ActiveMax int; Up,Down [5]uint64; Active,Failures,Fallback,ActivePaths int64}{
+ lanes,tags,pings,tested,total,healthy,v3Healthy,activeMax,[5]uint64{s.up[0].Load(),s.up[1].Load(),s.up[2].Load(),s.up[3].Load(),s.up[4].Load()},[5]uint64{s.down[0].Load(),s.down[1].Load(),s.down[2].Load(),s.down[3].Load(),s.down[4].Load()},s.active.Load(),s.failures.Load(),s.fallback.Load(),s.activePaths.Load()})
  return string(b)
 }
 type Outbound struct {
@@ -91,6 +93,12 @@ var hostRE=regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,251}[A-Za-z0-9]$`)
 var destRE=regexp.MustCompile(`^[A-Za-z0-9.:-]{1,253}$`)
 type routeScore struct{index int;ms int64;v3 bool}
 type routeSelection struct{good []routeScore}
+func v3Count(good []routeScore)int{n:=0;for _,r:=range good{if r.v3{n++}};return n}
+func enough(good []routeScore,want int)bool{if want==2{return len(good)>=2};return v3Count(good)>=want}
+func chosen(good []routeScore,want int)[]routeScore{
+ if want>2{v:=make([]routeScore,0,len(good));for _,r:=range good{if r.v3{v=append(v,r)}};if len(v)>=3{return v[:min(len(v),want)]}}
+ out:=append([]routeScore(nil),good...);sort.SliceStable(out,func(i,j int)bool{return out[i].ms<out[j].ms});return out[:min(2,len(out))]
+}
 func NewOutbound(ctx context.Context,_ adapter.Router,_ log.ContextLogger,tag string,opt Options)(adapter.Outbound,error){
  secret,e:=hex.DecodeString(opt.Token)
  if e!=nil||len(secret)!=32||opt.ServerPort==0||!hostRE.MatchString(opt.Server)||len(opt.Outbounds)<1||len(opt.Outbounds)>200{return nil,errors.New("invalid IranPro Bonding configuration")}
@@ -118,7 +126,7 @@ func (o *Outbound) scanLoop(){
   o.scan()
   if first{o.firstReady.Do(func(){close(o.firstScan)});first=false}
   delay:=time.Minute
-  if s:=o.selection.Load();s!=nil&&len(s.good)>=2{delay=5*time.Minute}
+  if s:=o.selection.Load();s!=nil&&(enough(s.good,o.maxPaths)||(len(s.good)>=2&&v3Count(s.good)==0)){delay=5*time.Minute}
   timer:=time.NewTimer(delay)
   select{case <-o.ctx.Done():timer.Stop();return;case <-o.scanNow:timer.Stop();case <-timer.C:}
  }
@@ -136,7 +144,7 @@ func (o *Outbound) scan(){
  var good []routeScore
  o.stats.mu.Lock();o.stats.tested=0;o.stats.mu.Unlock()
  roots:=adapter.RootPoolFromContext(o.ctx)
- for start:=0;start<len(ordering)&&len(good)<o.maxPaths;start+=batch{
+ for start:=0;start<len(ordering)&&!enough(good,o.maxPaths);start+=batch{
   if o.ctx.Err()!=nil{return}
   end:=min(start+batch,len(ordering));ch:=make(chan routeScore,end-start)
   for _,i:=range ordering[start:end]{go func(){
@@ -149,15 +157,15 @@ func (o *Outbound) scan(){
    r:=<-ch;o.stats.mu.Lock();o.stats.tested++;o.stats.mu.Unlock()
    if r.ms<0{continue}
    good=append(good,r)
-   sort.SliceStable(good,func(i,j int)bool{return good[i].ms<good[j].ms})
+   sort.SliceStable(good,func(i,j int)bool{if o.maxPaths>2&&good[i].v3!=good[j].v3{return good[i].v3};return good[i].ms<good[j].ms})
    if len(good)>o.maxPaths{good=good[:o.maxPaths]}
    o.selection.Store(&routeSelection{good:append([]routeScore(nil),good...)})
-   if len(good)>=2{o.firstReady.Do(func(){close(o.firstScan)})}
+   if enough(good,o.maxPaths){o.firstReady.Do(func(){close(o.firstScan)})}
   }
  }
  o.selection.Store(&routeSelection{good:append([]routeScore(nil),good...)})
  o.stats.mu.Lock()
- o.stats.selected=[5]string{};o.stats.pings=[5]int64{-1,-1,-1,-1,-1};o.stats.lanes=[5]string{}
+ o.stats.healthy=len(good);o.stats.v3Healthy=v3Count(good);o.stats.selected=[5]string{};o.stats.pings=[5]int64{-1,-1,-1,-1,-1};o.stats.lanes=[5]string{}
  for i,r:=range good{o.stats.selected[i]=o.tags[r.index];o.stats.pings[i]=r.ms;o.stats.lanes[i]="ready"}
  if len(good)==1{o.stats.lanes[1]="only-one"}
  if len(good)==0{o.stats.lanes=[5]string{"unavailable","unavailable"}}
@@ -172,23 +180,21 @@ func (o *Outbound) DialContext(ctx context.Context,network string,destination M.
   return o.fallbackOutbound.DialContext(ctx,network,destination)
  }
  if destination.Port!=80&&destination.Port!=443{return fallback()}
- if o.selection.Load()==nil{timer:=time.NewTimer(5500*time.Millisecond);defer timer.Stop();select{case <-o.firstScan:case <-timer.C:case <-ctx.Done():return nil,ctx.Err()}}
+ if s:=o.selection.Load();s==nil||!enough(s.good,o.maxPaths){timer:=time.NewTimer(5500*time.Millisecond);defer timer.Stop();select{case <-o.firstScan:case <-timer.C:case <-ctx.Done():return nil,ctx.Err()}}
  sel:=o.selection.Load();if sel==nil||len(sel.good)<2||time.Now().UnixNano()<o.retries.Load(){return fallback()}
  select{case o.permits<-struct{}{}:default:return fallback()}
  flow,cancel:=context.WithCancel(o.ctx)
- count:=min(len(sel.good),o.maxPaths)
- // Only advertise more than two paths after the actual WSS server advertised v3.
- for _,r:=range sel.good[:count]{if !r.v3{count=2;break}}
+ routes:=chosen(sel.good,o.maxPaths);count:=len(routes)
  // Cap live lane sockets across all flows; reduce the number of paths under load.
  o.laneMu.Lock();count=min(count,24-o.lanesInUse);if count<2{o.laneMu.Unlock();cancel();<-o.permits;return fallback()};o.lanesInUse+=count;o.laneMu.Unlock()
  release:=func(){o.laneMu.Lock();o.lanesInUse-=count;o.laneMu.Unlock();<-o.permits}
  dialers:=make([]dialFunc,count)
- for i,r:=range sel.good[:count]{dialers[i]=o.candidates[r.index].DialContext}
+ for i,r:=range routes[:count]{dialers[i]=o.candidates[r.index].DialContext}
  roots:=adapter.RootPoolFromContext(o.ctx)
  lanes,e:=dialLanes(ctx,flow,o.host,o.port,o.token,destination,dialers,roots,o.stats)
  if e!=nil{cancel();release();o.stats.failures.Add(1);o.retries.Store(time.Now().Add(20*time.Second).UnixNano());select{case o.scanNow<-struct{}{}:default:};if ctx.Err()!=nil{return nil,ctx.Err()};return fallback()}
- o.stats.active.Add(1);o.stats.activePaths.Add(int64(count))
- return newBondedConn(flow,cancel,lanes,&o.stats.counters,func(){o.stats.active.Add(-1);o.stats.activePaths.Add(-int64(count));release()}),nil
+ o.stats.active.Add(1);o.stats.activePaths.Add(int64(count));o.stats.mu.Lock();o.stats.flowCounts[count]++;o.stats.activeMax=max(o.stats.activeMax,count);o.stats.mu.Unlock()
+ return newBondedConn(flow,cancel,lanes,&o.stats.counters,func(){o.stats.active.Add(-1);o.stats.activePaths.Add(-int64(count));o.stats.mu.Lock();o.stats.flowCounts[count]--;for n:=5;n>=0;n--{if n==0||o.stats.flowCounts[n]>0{o.stats.activeMax=n;break}};o.stats.mu.Unlock();release()}),nil
 }
 type result struct {i int;c net.Conn;e error}
 func tlsStage(e error)string{

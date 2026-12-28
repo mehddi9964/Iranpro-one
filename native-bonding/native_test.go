@@ -57,3 +57,10 @@ func TestReorderRejectsDuplicate(t *testing.T){
  ch:=make(chan frame,2);ch<-frame{offset:1,data:[]byte{2},lane:0};ch<-frame{offset:1,data:[]byte{3},lane:1}
  if e:=reorder(context.Background(),ch,a);e==nil{t.Fatal("duplicate accepted")}
 }
+
+func TestManualPaths(t *testing.T){
+ good:=[]routeScore{{0,10,false},{1,20,true},{2,30,true},{3,40,true},{4,50,true}}
+ for n:=2;n<=5;n++{want:=n;if want>4{want=4};if got:=len(chosen(good,n));got!=want{t.Fatalf("want %d got %d",want,got)}}
+ if len(chosen(good[:3],5))!=2{t.Fatal("legacy compatible fallback")}
+ if !enough(good,2)||enough(good,5)||!enough(good,4){t.Fatal("candidate readiness")}
+}
