@@ -223,7 +223,7 @@ public final class MainActivity extends Activity {
     JSONObject bondSettings=ProfileStore.loadBond(this,book.activeId());
     if(bondSettings!=null){
      int[] pair=BondClient.nodes(profiles,selected);
-     if(pair==null){toast("Bonding به دو کانفیگ متفاوت Eco نیاز دارد؛ تنظیمات را بررسی کنید");return;}
+     if(pair==null){toast("کانفیگ Eco برای Bonding پیدا نشد");return;}
      candidate=new BondClient(BondClient.Config.from(bondSettings),pair,selected);config=candidate.routeConfig(config);
     }
    }
@@ -376,7 +376,7 @@ public final class MainActivity extends Activity {
   orbLabel.setText(live?(s.equals("stopping")?"در حال قطع…":up?"قطع اتصال":"لغو اتصال"):"اتصال به VPN");orbLabel.setEnabled(!s.equals("stopping"));orbLabel.setTextColor(WHITE);
   long start=IranVpnService.started,sec=Math.max(0,(SystemClock.elapsedRealtime()-start)/1000);
   caption.setText(up?(IranVpnService.verifiedMs>=0?"اتصال در "+fa(String.format(Locale.US,"%.1f",IranVpnService.verifiedMs/1000d))+" ثانیه":"اینترنت تأیید شد")+(start>0?"  •  "+fa(String.format(Locale.US,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60)):""):live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای شروع اتصال را بزنید");
-  BondClient b=IranVpnService.bond;if(b!=null&&live){b.refresh();caption.append("\nBonding Eco • "+(b.paired.get()>0?"دو مسیر فعال":b.fallback.get()>0?"مسیر معمول Eco":b.failures.get()>0?"آماده تلاش مجدد":"در انتظار ارتباط وب")+"\n"+b.laneStatus.get(0)+" | "+b.laneStatus.get(1)+"\n"+fa("۱ ↑ "+bytes(b.up.get(0))+" ↓ "+bytes(b.down.get(0))+"  |  ۲ ↑ "+bytes(b.up.get(1))+" ↓ "+bytes(b.down.get(1))));}
+  BondClient b=IranVpnService.bond;if(b!=null&&live){b.refresh();caption.append("\nBonding Eco • "+(b.paired.get()>0?"دو مسیر فعال":b.fallback.get()>0?"مسیر معمول Eco":b.failures.get()>0?"آماده تلاش مجدد":"در انتظار ارتباط وب")+"\n"+bondLaneLabel(b,0)+" | "+bondLaneLabel(b,1)+"\n"+fa("تست شده: "+b.tested.get()+"/"+b.total.get())+"\n"+fa("۱ ↑ "+bytes(b.up.get(0))+" ↓ "+bytes(b.down.get(0))+"  |  ۲ ↑ "+bytes(b.up.get(1))+" ↓ "+bytes(b.down.get(1))));}
   homePing.setText(up&&IranVpnService.latencyMs>=0?fa(IranVpnService.latencyMs+" ms"):"—");
  }
  LinearLayout page(String heading){LinearLayout p=pad(content,16);add(p,t(heading,27,WHITE,true));space(p,7);View line=new View(this);line.setBackground(gradient(0xff0b1528,0xff378af8,4,0));add(p,line);line.getLayoutParams().height=dp(3);space(p,18);return p;}
@@ -409,6 +409,7 @@ public final class MainActivity extends Activity {
   AdaptiveNetwork.Tuning current=IranVpnService.appliedTuning;
   smartApplied.setText(active()&&current!=null?"اتصال فعلی: MTU "+fa(""+current.mtu)+" • "+fa(current.minutes+" دقیقه")+"\nمقادیر جدید هنگام اتصال بعدی اعمال می‌شوند.":"تنظیمات در اتصال بعدی اعمال می‌شوند.");
  }
+ String bondLaneLabel(BondClient b,int i){String tag=b.laneTags.get(i);int index=-1;try{if(tag.equals("proxy"))index=b.selected;else if(tag.startsWith("node-"))index=Integer.parseInt(tag.substring(5));}catch(Exception ignored){}String name=index>=0&&index<profiles.size()?profiles.get(index).label:"مسیر "+fa(""+(i+1));long ping=b.pings.get(i);return name+(ping>0?" • "+fa(""+ping)+" ms":"")+" • "+b.laneStatus.get(i);}
  void bondSettings(LinearLayout p){
   if(!"eco".equals(currentTier())||book==null)return;
   LinearLayout c=card(p,PANEL,22);accent(c,R.drawable.atlas_signal,"IranPro Bonding • آزمایشی","تجمیع دو مسیر TCP • Cloudflare WSS",CYAN);space(c,8);
@@ -417,10 +418,10 @@ public final class MainActivity extends Activity {
   EditText port=new EditText(this);field(port);port.setTextColor(WHITE);port.setText(""+(saved==null?443:"wss".equals(saved.optString("transport"))?saved.optInt("port",443):443));port.setSingleLine(true);port.setInputType(InputType.TYPE_CLASS_NUMBER);add(c,t("پورت WSS",13,WHITE,false));add(c,port);space(c,6);
   EditText token=new EditText(this);field(token);token.setTextColor(WHITE);token.setHintTextColor(MUTED);token.setHint(saved==null?"کلید ۶۴ کاراکتری":"کلید ذخیره شده؛ برای تغییر وارد کنید");token.setSingleLine(true);token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);add(c,t("کلید دسترسی آزمایشی",13,WHITE,false));add(c,token);space(c,6);
   final JSONObject existing=saved;int[] pair=BondClient.nodes(profiles,selected);
-  add(c,t(pair==null?"دو کانفیگ متفاوت برای Bonding لازم است":"مسیر ۱: "+profiles.get(pair[0]).label+"\nمسیر ۲: "+profiles.get(pair[1]).label,12,MUTED,false));space(c,6);
+  add(c,t(pair==null?"کانفیگ Eco پیدا نشد":"انتخاب خودکار از "+fa(""+pair.length)+" کانفیگ؛ تست دسترسی WSS قبل از انتخاب",12,MUTED,false));space(c,6);
   add(c,t("فقط TCP پورت ۸۰ و ۴۴۳؛ UDP و سایر ارتباط‌ها با روش معمول. در صورت شکست راه‌اندازی، ارتباط جدید از مسیر معمول Eco عبور می‌کند و IP خروجی ممکن است تغییر کند. قطع مسیر وسط انتقال ممکن است ارتباط را قطع کند. کلید فقط برای آزمون خصوصی است.",12,MUTED,false));space(c,8);
   add(c,button(saved==null?"فعال‌سازی Bonding":"ذخیره تنظیمات Bonding",true,()->{
-   if(!accountReady())return;if(BondClient.nodes(profiles,selected)==null){toast("دو کانفیگ متفاوت لازم است");return;}
+   if(!accountReady())return;if(BondClient.nodes(profiles,selected)==null){toast("کانفیگ Eco پیدا نشد");return;}
    try{String key=token.getText().toString().trim();if(key.isEmpty()&&existing!=null)key=existing.optString("token");BondClient.Config cfg=new BondClient.Config(host.getText().toString(),Integer.parseInt(port.getText().toString()),key);
     ProfileStore.saveBond(this,id,cfg.json());token.setText("");toast("برای اتصال بعدی فعال شد");go(0);
    }catch(Exception e){toast("دامنه، پورت و کلید ۶۴ کاراکتری را بررسی کنید");}
@@ -483,7 +484,7 @@ public final class MainActivity extends Activity {
    space(card,8);TextView del=button("حذف همین اشتراک",false,()->deleteAccount(id));del.setTextColor(0xffffb0ac);add(card,del);space(p,10);
   }
   space(p,10);heading(p,"تنظیمات و خدمات","");add(p,button("تنظیمات اتصال",false,this::connectionOptions));space(p,9);add(p,button("مسیریابی برنامه‌ها",false,this::appRouting));space(p,9);add(p,button("خرید اشتراک",false,()->go(5)));space(p,9);add(p,button("حریم خصوصی",false,this::privacy));
-  space(p,12);add(p,button("سفارش‌های من",false,this::showOrders));space(p,16);add(p,mid("IranPro One • Beta 22.1 • Native Core\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
+  space(p,12);add(p,button("سفارش‌های من",false,this::showOrders));space(p,16);add(p,mid("IranPro One • Beta 22.2 • Native Core\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
  }
 
  void share(String text,Uri file){

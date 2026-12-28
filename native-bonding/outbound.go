@@ -17,6 +17,7 @@ import (
  "net/netip"
  "net/url"
  "regexp"
+ "sort"
  "strconv"
  "sync"
  "sync/atomic"
@@ -38,6 +39,7 @@ type Options struct {
  ServerPort uint16 `json:"server_port"`
  Token string `json:"token"`
  Outbounds []string `json:"outbounds"`
+ Fallback string `json:"fallback,omitempty"`
 }
 type dialFunc func(context.Context,string,M.Socksaddr)(net.Conn,error)
 type metrics struct {
@@ -45,14 +47,17 @@ type metrics struct {
  active, failures, fallback atomic.Int64
  mu sync.Mutex
  lanes [2]string
+ selected [2]string
+ pings [2]int64
+ tested,total int
 }
 var latest atomic.Pointer[metrics]
 func (s *metrics) set(i int,value string){s.mu.Lock();s.lanes[i]=value;s.mu.Unlock()}
 func Status()string{
  s:=latest.Load();if s==nil{return "{}"}
- s.mu.Lock();lanes:=s.lanes;s.mu.Unlock()
- b,_:=json.Marshal(struct{Lanes [2]string `json:"lanes"`; Up,Down [2]uint64; Active,Failures,Fallback int64}{
- lanes,[2]uint64{s.up[0].Load(),s.up[1].Load()},[2]uint64{s.down[0].Load(),s.down[1].Load()},s.active.Load(),s.failures.Load(),s.fallback.Load()})
+ s.mu.Lock();lanes,tags,pings,tested,total:=s.lanes,s.selected,s.pings,s.tested,s.total;s.mu.Unlock()
+ b,_:=json.Marshal(struct{Lanes [2]string `json:"lanes"`; Tags [2]string `json:"tags"`; Pings [2]int64 `json:"pings"`; Tested,Total int; Up,Down [2]uint64; Active,Failures,Fallback int64}{
+ lanes,tags,pings,tested,total,[2]uint64{s.up[0].Load(),s.up[1].Load()},[2]uint64{s.down[0].Load(),s.down[1].Load()},s.active.Load(),s.failures.Load(),s.fallback.Load()})
  return string(b)
 }
 type Outbound struct {
@@ -62,7 +67,13 @@ type Outbound struct {
  host string
  port uint16
  token []byte
- lanes [2]adapter.Outbound
+ candidates []adapter.Outbound
+ fallbackTag string
+ fallbackOutbound adapter.Outbound
+ selection atomic.Pointer[routeSelection]
+ scanNow chan struct{}
+ firstScan chan struct{}
+ scanCursor int
  stats *metrics
  ctx context.Context
  cancel context.CancelFunc
@@ -72,31 +83,91 @@ type Outbound struct {
 func RegisterOutbound(registry *outbound.Registry){outbound.Register[Options](registry,Type,NewOutbound)}
 var hostRE=regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,251}[A-Za-z0-9]$`)
 var destRE=regexp.MustCompile(`^[A-Za-z0-9.:-]{1,253}$`)
+type routeScore struct{index int;ms int64}
+type routeSelection struct{good []routeScore}
 func NewOutbound(ctx context.Context,_ adapter.Router,_ log.ContextLogger,tag string,opt Options)(adapter.Outbound,error){
  secret,e:=hex.DecodeString(opt.Token)
- if e!=nil||len(secret)!=32||opt.ServerPort==0||!hostRE.MatchString(opt.Server)||len(opt.Outbounds)!=2||opt.Outbounds[0]==opt.Outbounds[1]||opt.Outbounds[0]==tag||opt.Outbounds[1]==tag{return nil,errors.New("invalid IranPro Bonding configuration")}
+ if e!=nil||len(secret)!=32||opt.ServerPort==0||!hostRE.MatchString(opt.Server)||len(opt.Outbounds)<1||len(opt.Outbounds)>200{return nil,errors.New("invalid IranPro Bonding configuration")}
+ seen:=map[string]bool{}
+ for _,t:=range opt.Outbounds{if t==""||t==tag||seen[t]{return nil,errors.New("invalid Bonding lane tags")};seen[t]=true}
+ fallback:=opt.Fallback;if fallback==""{fallback=opt.Outbounds[0]};if fallback==tag{return nil,errors.New("invalid Bonding fallback")}
+ deps:=append([]string(nil),opt.Outbounds...);if !seen[fallback]{deps=append(deps,fallback)}
  life,cancel:=context.WithCancel(ctx)
- return &Outbound{Adapter:outbound.NewAdapter(Type,tag,[]string{N.NetworkTCP},opt.Outbounds),manager:service.FromContext[adapter.OutboundManager](ctx),tags:opt.Outbounds,host:opt.Server,port:opt.ServerPort,token:secret,stats:&metrics{lanes:[2]string{"ready","ready"}},ctx:life,cancel:cancel,permits:make(chan struct{},12)},nil
+ return &Outbound{Adapter:outbound.NewAdapter(Type,tag,[]string{N.NetworkTCP},deps),manager:service.FromContext[adapter.OutboundManager](ctx),tags:opt.Outbounds,fallbackTag:fallback,host:opt.Server,port:opt.ServerPort,token:secret,stats:&metrics{lanes:[2]string{"probing","probing"},pings:[2]int64{-1,-1},total:len(opt.Outbounds)},ctx:life,cancel:cancel,permits:make(chan struct{},12),scanNow:make(chan struct{},1),firstScan:make(chan struct{})},nil
 }
 func (o *Outbound) Start(stage adapter.StartStage,scope *adapter.Scope)error{
- if stage!=adapter.StartStateStart{return nil}
- for i,tag:=range o.tags{lane,ok:=o.manager.Outbound(tag);if !ok{return errors.New("Bonding lane not found")};o.lanes[i]=lane}
- latest.Store(o.stats);scope.Add(func()error{o.cancel();latest.CompareAndSwap(o.stats,nil);return nil});return nil
+ switch stage{
+ case adapter.StartStateStart:
+  for _,tag:=range o.tags{lane,ok:=o.manager.Outbound(tag);if !ok{return errors.New("Bonding candidate not found")};o.candidates=append(o.candidates,lane)}
+  fallback,ok:=o.manager.Outbound(o.fallbackTag);if !ok{return errors.New("Bonding fallback not found")};o.fallbackOutbound=fallback
+  latest.Store(o.stats);scope.Add(func()error{o.cancel();latest.CompareAndSwap(o.stats,nil);return nil})
+ case adapter.StartStateStarted:go o.scanLoop()
+ }
+ return nil
+}
+func (o *Outbound) scanLoop(){
+ first:=true
+ for{
+  o.scan()
+  if first{close(o.firstScan);first=false}
+  delay:=time.Minute
+  if s:=o.selection.Load();s!=nil&&len(s.good)>=2{delay=5*time.Minute}
+  timer:=time.NewTimer(delay)
+  select{case <-o.ctx.Done():timer.Stop();return;case <-o.scanNow:timer.Stop();case <-timer.C:}
+ }
+}
+func (o *Outbound) scan(){
+ // Probe in small batches; stop once two usable lanes are found. Keep throughput probes off.
+ // WSS HTTP Upgrade checks the actual relay path and TLS, then immediately closes without payload.
+ const batch=4
+ ordering:=make([]int,0,len(o.candidates));seen:=map[int]bool{}
+ if prev:=o.selection.Load();prev!=nil{for _,r:=range prev.good{ordering=append(ordering,r.index);seen[r.index]=true}}
+ // Inspect at most 24 candidates per scan and rotate through the rest on later scans.
+ // This avoids excessive handshakes on large imported subscriptions.
+ limit:=min(24,len(o.candidates));visited:=0
+ for len(ordering)<limit&&visited<len(o.candidates){i:=o.scanCursor%len(o.candidates);o.scanCursor=(o.scanCursor+1)%len(o.candidates);visited++;if !seen[i]{ordering=append(ordering,i);seen[i]=true}}
+ var good []routeScore
+ o.stats.mu.Lock();o.stats.tested=0;o.stats.mu.Unlock()
+ roots:=adapter.RootPoolFromContext(o.ctx)
+ for start:=0;start<len(ordering)&&len(good)<2;start+=batch{
+  if o.ctx.Err()!=nil{return}
+  end:=min(start+batch,len(ordering));ch:=make(chan routeScore,end-start)
+  for _,i:=range ordering[start:end]{go func(){
+   ctx,cancel:=context.WithTimeout(o.ctx,5*time.Second);defer cancel()
+   began:=time.Now();ws,e:=dialWSS(ctx,o.host,o.port,o.candidates[i].DialContext,roots,func(string){})
+   ms:=int64(-1);if e==nil{ms=max(1,time.Since(began).Milliseconds());_ = ws.CloseNow()}
+   ch<-routeScore{i,ms}
+  }()}
+  for range end-start{r:=<-ch;if r.ms>=0{good=append(good,r)};o.stats.mu.Lock();o.stats.tested++;o.stats.mu.Unlock()}
+  sort.SliceStable(good,func(i,j int)bool{return good[i].ms<good[j].ms})
+  if len(good)>2{good=good[:2]}
+  o.selection.Store(&routeSelection{good:append([]routeScore(nil),good...)})
+ }
+ o.stats.mu.Lock()
+ o.stats.selected=[2]string{};o.stats.pings=[2]int64{-1,-1}
+ for i,r:=range good{o.stats.selected[i]=o.tags[r.index];o.stats.pings[i]=r.ms;o.stats.lanes[i]="ready"}
+ if len(good)==1{o.stats.lanes[1]="only-one"}
+ if len(good)==0{o.stats.lanes=[2]string{"unavailable","unavailable"}}
+ o.stats.mu.Unlock()
 }
 func (o *Outbound) ListenPacket(context.Context,M.Socksaddr)(net.PacketConn,error){return nil,errors.New("Bonding supports TCP only")}
 func (o *Outbound) DialContext(ctx context.Context,network string,destination M.Socksaddr)(net.Conn,error){
  if N.NetworkName(network)!=N.NetworkTCP{return nil,errors.New("Bonding supports TCP only")}
- fallback:=func()(net.Conn,error){o.stats.fallback.Add(1);return o.lanes[0].DialContext(ctx,network,destination)}
+ fallback:=func()(net.Conn,error){
+  o.stats.fallback.Add(1)
+  if sel:=o.selection.Load();sel!=nil&&len(sel.good)>0{return o.candidates[sel.good[0].index].DialContext(ctx,network,destination)}
+  return o.fallbackOutbound.DialContext(ctx,network,destination)
+ }
  if destination.Port!=80&&destination.Port!=443{return fallback()}
- if time.Now().UnixNano()<o.retries.Load(){return fallback()}
+ if o.selection.Load()==nil{timer:=time.NewTimer(2*time.Second);defer timer.Stop();select{case <-o.firstScan:case <-timer.C:case <-ctx.Done():return nil,ctx.Err()}}
+ sel:=o.selection.Load();if sel==nil||len(sel.good)<2||time.Now().UnixNano()<o.retries.Load(){return fallback()}
  select{case o.permits<-struct{}{}:default:return fallback()}
  flow,cancel:=context.WithCancel(o.ctx)
  var dialers [2]dialFunc
- for i:=range o.lanes{dialers[i]=o.lanes[i].DialContext}
- // Use the very same Android certificate store as all other sing-box TLS outbounds.
+ for i,r:=range sel.good{dialers[i]=o.candidates[r.index].DialContext}
  roots:=adapter.RootPoolFromContext(o.ctx)
  lanes,e:=dialPair(ctx,flow,o.host,o.port,o.token,destination,dialers,roots,o.stats)
- if e!=nil{cancel();<-o.permits;o.stats.failures.Add(1);o.retries.Store(time.Now().Add(20*time.Second).UnixNano());if ctx.Err()!=nil{return nil,ctx.Err()};return fallback()}
+ if e!=nil{cancel();<-o.permits;o.stats.failures.Add(1);o.retries.Store(time.Now().Add(20*time.Second).UnixNano());select{case o.scanNow<-struct{}{}:default:};if ctx.Err()!=nil{return nil,ctx.Err()};return fallback()}
  o.stats.active.Add(1)
  return newBondedConn(flow,cancel,lanes,&o.stats.counters,func(){o.stats.active.Add(-1);<-o.permits}),nil
 }
@@ -135,8 +206,7 @@ func dialPair(ctx,flow context.Context,host string,port uint16,token []byte,dest
  if first!=nil{for _,c:=range lanes{if c!=nil{_ = c.Close()}};return [2]net.Conn{},first}
  return lanes,nil
 }
-func openLane(ctx,flow context.Context,host string,port uint16,token []byte,id [16]byte,index int,target string,targetPort uint16,dial dialFunc,roots *x509.CertPool,stats *metrics)(net.Conn,error){
- stats.set(index,"dialing")
+func dialWSS(ctx context.Context,host string,port uint16,dial dialFunc,roots *x509.CertPool,set func(string))(*websocket.Conn,error){
  addr:=net.JoinHostPort(host,strconv.Itoa(int(port)))
  u:=url.URL{Scheme:"wss",Host:addr,Path:path}
  var stage atomic.Value;stage.Store("route-dial")
@@ -172,7 +242,13 @@ func openLane(ctx,flow context.Context,host string,port uint16,token []byte,id [
  defer transport.CloseIdleConnections()
  client:=&http.Client{Transport:transport,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
  ws,response,e:=websocket.Dial(ctx,u.String(),&websocket.DialOptions{HTTPClient:client,CompressionMode:websocket.CompressionDisabled})
- if e!=nil{if response!=nil{stats.set(index,fmt.Sprintf("http-%d",response.StatusCode))}else if ctx.Err()!=nil&&stage.Load().(string)=="route-dial"{stats.set(index,routeStage(ctx.Err()))}else{stats.set(index,stage.Load().(string))};return nil,e}
+ if e!=nil{if response!=nil{set(fmt.Sprintf("http-%d",response.StatusCode))}else if ctx.Err()!=nil&&stage.Load().(string)=="route-dial"{set(routeStage(ctx.Err()))}else{set(stage.Load().(string))};return nil,e}
+ return ws,nil
+}
+func openLane(ctx,flow context.Context,host string,port uint16,token []byte,id [16]byte,index int,target string,targetPort uint16,dial dialFunc,roots *x509.CertPool,stats *metrics)(net.Conn,error){
+ stats.set(index,"dialing")
+ ws,e:=dialWSS(ctx,host,port,dial,roots,func(stage string){stats.set(index,stage)})
+ if e!=nil{return nil,e}
  ws.SetReadLimit(65536)
  conn:=websocket.NetConn(flow,ws,websocket.MessageBinary)
  ok:=false;defer func(){if !ok{_ = ws.CloseNow()}}()

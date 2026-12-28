@@ -18,13 +18,17 @@ final class BondClient implements Closeable {
   JSONObject json()throws Exception{return Profiles.obj("host",host,"port",port,"token",token,"transport","wss");}
  }
  static int[] nodes(ArrayList<Profiles.Profile> profiles,int selected){
-  if(profiles.size()<2)return null;int first=selected>=0&&selected<profiles.size()?selected:0;
-  for(int i=0;i<profiles.size();i++)if(i!=first&&!profiles.get(i).host.equalsIgnoreCase(profiles.get(first).host))return new int[]{first,i};
-  for(int i=0;i<profiles.size();i++)if(i!=first&&!profiles.get(i).outbound.toString().equals(profiles.get(first).outbound.toString()))return new int[]{first,i};
-  return null;
+  if(profiles.isEmpty())return null;
+  ArrayList<Integer> indices=new ArrayList<>();Set<String> seen=new HashSet<>();
+  if(selected>=0&&selected<profiles.size()){indices.add(selected);seen.add(profiles.get(selected).outbound.toString());}
+  for(int i=0;i<profiles.size();i++)if(seen.add(profiles.get(i).outbound.toString()))indices.add(i);
+  int[] out=new int[indices.size()];for(int i=0;i<out.length;i++)out[i]=indices.get(i);return out;
  }
  final Config config;final int[] nodes;final int selected;
  final AtomicLongArray up=new AtomicLongArray(2),down=new AtomicLongArray(2);
+ final AtomicLong tested=new AtomicLong(),total=new AtomicLong();
+ final AtomicReferenceArray<String> laneTags=new AtomicReferenceArray<>(new String[]{"",""});
+ final AtomicLongArray pings=new AtomicLongArray(new long[]{-1,-1});
  final AtomicLong paired=new AtomicLong(),failures=new AtomicLong(),fallback=new AtomicLong();
  final AtomicReferenceArray<String> laneStatus=new AtomicReferenceArray<>(new String[]{"آماده","آماده"});
  BondClient(Config c,int[] n,int selected){config=c;nodes=n.clone();this.selected=selected;}
@@ -32,20 +36,24 @@ final class BondClient implements Closeable {
  String routeConfig(String base)throws Exception{
   JSONObject root=new JSONObject(base);JSONArray outs=root.getJSONArray("outbounds");Set<String> tags=new HashSet<>();
   for(int i=0;i<outs.length();i++)tags.add(outs.getJSONObject(i).optString("tag"));
-  if(!tags.contains(tag(0))||!tags.contains(tag(1))||tag(0).equals(tag(1)))throw new IllegalArgumentException("Bond routes");
-  outs.put(Profiles.obj("type","iranpro-bond","tag","eco-bond","server",config.host,"server_port",config.port,"token",config.token,"outbounds",Profiles.array(tag(0),tag(1))));
+  JSONArray candidates=new JSONArray();for(int i=0;i<nodes.length;i++){if(!tags.contains(tag(i)))throw new IllegalArgumentException("Bond route");candidates.put(tag(i));}
+  outs.put(Profiles.obj("type","iranpro-bond","tag","eco-bond","server",config.host,"server_port",config.port,"token",config.token,"outbounds",candidates,"fallback","proxy"));
   root.getJSONObject("route").getJSONArray("rules").put(Profiles.obj("network","tcp","port",Profiles.array(80,443),"action","route","outbound","eco-bond"));return root.toString();
  }
  void refresh(){
   try{
    JSONObject s=new JSONObject(Libbox.iranProBondStatus());
    paired.set(s.optLong("Active"));failures.set(s.optLong("Failures"));fallback.set(s.optLong("Fallback"));
+   tested.set(s.optLong("Tested"));total.set(s.optLong("Total"));JSONArray names=s.optJSONArray("tags"),ping=s.optJSONArray("pings");if(names!=null&&ping!=null)for(int i=0;i<2;i++){laneTags.set(i,names.optString(i));pings.set(i,ping.optLong(i,-1));}
    JSONArray lanes=s.optJSONArray("lanes"),u=s.optJSONArray("Up"),d=s.optJSONArray("Down");
    if(lanes!=null&&u!=null&&d!=null)for(int i=0;i<2;i++){laneStatus.set(i,translate(lanes.optString(i)));up.set(i,u.optLong(i));down.set(i,d.optLong(i));}
   }catch(Exception|LinkageError ignored){}
  }
  static String translate(String s){
   switch(s){
+  case "probing":return "در حال تست مسیرها";
+  case "only-one":return "فقط یک مسیر سالم";
+  case "unavailable":return "مسیر سالم پیدا نشد";
   case "connected":return "WSS برقرار";
   case "dialing":return "در حال اتصال مستقیم هسته";
   case "dial-tls-error":return "مسیر یا TLS ناموفق";
