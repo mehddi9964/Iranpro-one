@@ -1,3 +1,6 @@
+## Beta 17
+Panel DNS recovery: system DNS is attempted first; if the known panel hostname fails resolution, use its owner-confirmed IPv4 address (185.179.154.166) exclusively for the sales API. HTTPS hostname, SNI and certificate validation remain intact. Existing retry and order idempotency behavior retained. Panel 3.2.4 remains compatible. If the panel changes IP, update the fallback in a future release.
+
 ## Beta 16
 Receipt upload reliability: fixed Content-Length streaming, 8 KiB chunks (bounded by the existing panel limits), retry for transient DNS/network errors and HTTP 408, and adaptive 2 KiB fallback. Existing HTTPS certificate validation and order UUID/token idempotency are retained. Compatible with Panel 3.2.4; no server upgrade required.
 

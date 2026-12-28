@@ -8,14 +8,30 @@ import android.util.Base64;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import org.json.*;
+import okhttp3.*;
+import java.util.List;
+import java.util.Collections;
+import java.util.concurrent.TimeUnit;
 
 final class SalesApi {
- static final String BASE="https://bot1.iranpro1.site/api/v1";
+ static final String PANEL_HOST="bot1.iranpro1.site";
+ static final String BASE="https://"+PANEL_HOST+"/api/v1";
+ static final byte[] PANEL_IPV4={(byte)185,(byte)179,(byte)154,(byte)166};
  static final int MAX_RECEIPT=8*1024*1024;
- static HttpURLConnection connection(String path,String verb)throws IOException{
-  HttpURLConnection c=(HttpURLConnection)new URL(BASE+path).openConnection();
-  c.setConnectTimeout(12000);c.setReadTimeout(120000);c.setInstanceFollowRedirects(false);
-  c.setRequestMethod(verb);c.setRequestProperty("Accept","application/json");return c;
+ // Only the confirmed sales endpoint uses this DNS recovery. The URL, SNI,
+ // hostname verification and platform trust store remain unchanged.
+ static List<InetAddress> resolve(String host,Dns upstream)throws UnknownHostException{
+  try{List<InetAddress> found=upstream.lookup(host);if(found!=null&&!found.isEmpty())return found;throw new UnknownHostException(host);}
+  catch(UnknownHostException failure){if(!PANEL_HOST.equalsIgnoreCase(host))throw failure;return Collections.singletonList(InetAddress.getByAddress(PANEL_HOST,PANEL_IPV4));}
+ }
+ static OkHttpClient client(){
+  return new OkHttpClient.Builder().dns(host->resolve(host,Dns.SYSTEM))
+   .connectTimeout(12,TimeUnit.SECONDS).readTimeout(35,TimeUnit.SECONDS).writeTimeout(35,TimeUnit.SECONDS)
+   .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
+ }
+ static final OkHttpClient HTTP=client();
+ static Request.Builder request(String path){
+  return new Request.Builder().url(BASE+path).header("Accept","application/json");
  }
  static byte[] read(InputStream raw,int limit)throws IOException{
   try(InputStream in=raw;ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -25,23 +41,23 @@ final class SalesApi {
  static final class HttpFailure extends IOException {
   final int status;HttpFailure(int status,String message){super(message);this.status=status;}
  }
- static JSONObject result(HttpURLConnection c)throws Exception{
-  int status=c.getResponseCode();if(status<200||status>=300){
+ static JSONObject result(Response c)throws Exception{
+  int status=c.code();if(status<200||status>=300){
    if(status==408)throw new HttpFailure(status,"HTTP 408 — مهلت ارسال تمام شد؛ اتصال اینترنت را بررسی کنید.");
    if(status==400)throw new HttpFailure(status,"HTTP 400 — فایل یا اطلاعات پلن نامعتبر است؛ پلن را تازه‌سازی کنید.");
    if(status==413)throw new HttpFailure(status,"HTTP 413 — حجم درخواست زیاد است.");
    if(status==404)throw new HttpFailure(status,"HTTP 404 — پنل را به نسخه ۳.۲.۴ به‌روزرسانی کنید.");
    throw new HttpFailure(status,"HTTP "+status);
   }
-  return new JSONObject(new String(read(c.getInputStream(),1024*1024),StandardCharsets.UTF_8));
+  if(c.body()==null)throw new IOException("پاسخ خالی از سرور");
+  return new JSONObject(new String(read(c.body().byteStream(),1024*1024),StandardCharsets.UTF_8));
  }
  static JSONArray plans()throws Exception{
-  HttpURLConnection c=connection("/plans","GET");try{return result(c).getJSONArray("plans");}finally{c.disconnect();}
+  try(Response c=HTTP.newCall(request("/plans").get().build()).execute()){return result(c).getJSONArray("plans");}
  }
  static JSONObject status(String id,String token)throws Exception{
   UUID.fromString(id);UUID.fromString(token);
-  HttpURLConnection c=connection("/orders/"+id,"GET");c.setRequestProperty("Authorization","Bearer "+token);c.setReadTimeout(15000);
-  try{return result(c);}finally{c.disconnect();}
+  try(Response c=HTTP.newCall(request("/orders/"+id).header("Authorization","Bearer "+token).get().build()).execute()){return result(c);}
  }
  static final int CHUNK=8*1024, MAX_PARTS=128, MAX_CHUNK=64*1024;
  static int chunkSize(int length,int target){return Math.max(target,(length+MAX_PARTS-1)/MAX_PARTS);}
@@ -52,13 +68,8 @@ final class SalesApi {
  }
  interface PartSender{JSONObject send(byte[] body)throws Exception;}
  static JSONObject postPart(byte[] body)throws Exception{
-  HttpURLConnection c=connection("/orders/upload","POST");
-  try{
-   c.setReadTimeout(35000);c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");
-   c.setFixedLengthStreamingMode(body.length);
-   try(OutputStream out=c.getOutputStream()){out.write(body);out.flush();}
-   return result(c);
-  }finally{c.disconnect();}
+  RequestBody payload=RequestBody.create(MediaType.parse("application/json; charset=utf-8"),body);
+  try(Response c=HTTP.newCall(request("/orders/upload").post(payload).build()).execute()){return result(c);}
  }
  static JSONObject retryPart(byte[] body,PartSender sender)throws Exception{
   for(int attempt=0;;attempt++){
@@ -104,7 +115,7 @@ final class SalesApi {
    }catch(IOException e){if(!retryable(e))throw e;last=e;}
   }
   // The same order UUID and token are retained on subsequent retries.
-  if(last instanceof UnknownHostException)throw new IOException("نام دامنه پنل در این شبکه پیدا نشد؛ DNS یا اینترنت را بررسی کنید. سفارش تکراری ثبت نمی‌شود.");
+  if(last instanceof UnknownHostException)throw new IOException("ارتباط با دامنه و مسیر جایگزین پنل برقرار نشد؛ اینترنت را بررسی کنید. سفارش تکراری ثبت نمی‌شود.");
   if(last instanceof HttpFailure&&((HttpFailure)last).status==408)throw new IOException("سرور دریافت رسید را کامل نکرد (HTTP 408). اینترنت را عوض کنید یا دوباره تلاش کنید. سفارش تکراری ثبت نمی‌شود.");
   throw new IOException("ارسال رسید کامل نشد. اینترنت را بررسی کنید و دوباره تلاش کنید؛ شناسه سفارش حفظ شده است.",last);
  }

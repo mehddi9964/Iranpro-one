@@ -46,6 +46,17 @@ public class MobileTest {
   assertEquals("submitted",response.getString("status"));assertEquals(Arrays.asList(5,5),counts.subList(0,2));assertArrayEquals(receipt,received.toByteArray());
   assertEquals(65536,SalesApi.chunkSize(8*1024*1024,2048));assertFalse(SalesApi.retryable(new SalesApi.HttpFailure(400,"bad")));assertFalse(SalesApi.retryable(new javax.net.ssl.SSLHandshakeException("cert")));
  }
+ @Test public void salesPanelDnsFallback()throws Exception{
+  okhttp3.Dns missing=host->{throw new java.net.UnknownHostException(host);};
+  java.util.List<java.net.InetAddress> fixed=SalesApi.resolve(SalesApi.PANEL_HOST,missing);
+  assertEquals(1,fixed.size());assertEquals("185.179.154.166",fixed.get(0).getHostAddress());
+  java.net.InetAddress normal=java.net.InetAddress.getByAddress(new byte[]{1,2,3,4});
+  assertEquals(normal,SalesApi.resolve(SalesApi.PANEL_HOST,host->java.util.Collections.singletonList(normal)).get(0));
+  try{SalesApi.resolve("other.example",missing);fail("DNS fallback outside the panel host");}catch(java.net.UnknownHostException expected){}
+  assertEquals(SalesApi.PANEL_HOST,SalesApi.request("/plans").build().url().host());
+  assertTrue(SalesApi.request("/plans").build().url().isHttps());assertFalse(SalesApi.HTTP.followRedirects());
+  System.out.println("PASS sales-panel DNS recovery preserves HTTPS hostname");
+ }
  @Test public void screens() throws Exception {
   for(int[] s:new int[][]{{320,568,100},{360,640,100},{393,852,100},{430,932,130},{320,568,180},{800,360,100},{640,320,150}}){
    RuntimeEnvironment.setQualifiers("w"+s[0]+"dp-h"+s[1]+"dp-"+(s[0]>s[1]?"land":"port")+"-mdpi");
