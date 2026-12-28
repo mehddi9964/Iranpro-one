@@ -86,7 +86,7 @@ async def fixture(directory):
     temp=directory/"ports.tmp";temp.write_text(f"{relay_port} {proxy_port}\n");temp.rename(directory/"ports")
     async with listener,proxy,echo_listener,origin:await asyncio.gather(listener.serve_forever(),proxy.serve_forever(),echo_listener.serve_forever())
 
-async def test(directory):
+async def test(directory,count=2):
     directory=pathlib.Path(directory)
     async def dial(h,p):
         assert h=="example.test" and p==443
@@ -100,10 +100,10 @@ async def test(directory):
     async def lane(i,sid,token=TOKEN):
         ws=await connect(f"wss://relay.test:{port}"+PATH,host="127.0.0.1",port=port,ssl=client,server_hostname="relay.test",compression=None)
         r,w=Reader(ws),Writer(ws)
-        h=b"example.test";w.write(MAGIC+token+sid+bytes([i,len(h)])+h+struct.pack("!H",443));await w.drain()
+        h=b"example.test";hello=MAGIC+token+sid+bytes([i,len(h)]) if count==2 else b"IPB3"+token+sid+bytes([i,count,len(h)]);w.write(hello+h+struct.pack("!H",443));await w.drain()
         return r,w
-    sid=os.urandom(16);a,b=await asyncio.gather(lane(0,sid),lane(1,sid))
-    assert await exact(a[0],1,5)==await exact(b[0],1,5)==b"\x00"
+    sid=os.urandom(16);paths=await asyncio.gather(*(lane(i,sid) for i in range(count)))
+    assert all(v==b"\x00" for v in await asyncio.gather(*(exact(path[0],1,5) for path in paths)))
     data=os.urandom(1024*1024);chunks=[(i,data[i:i+CHUNK]) for i in range(0,len(data),CHUNK)]
     async def write(path,frames):
         _,w=path
@@ -117,20 +117,20 @@ async def test(directory):
             if n==0:assert seq==len(data);return received,count
             received[seq]=await exact(r,n,10);count+=n
     # Deliberately submit second lane first to exercise reassembly.
-    t1=asyncio.create_task(write(b,chunks[1::2]));await asyncio.sleep(.02);t2=asyncio.create_task(write(a,chunks[::2]))
-    v1,v2=await asyncio.gather(read(a),read(b));await asyncio.gather(t1,t2)
-    ordered={**v1[0],**v2[0]};assert b"".join(ordered[k] for k in sorted(ordered))==data
-    assert v1[1]>0 and v2[1]>0, (v1[1],v2[1])
-    await close(a[1]);await close(b[1])
+    tasks=[asyncio.create_task(write(path,chunks[i::count])) for i,path in enumerate(paths)]
+    values=await asyncio.gather(*(read(path) for path in paths));await asyncio.gather(*tasks)
+    ordered={k:v for received,_ in values for k,v in received.items()};assert b"".join(ordered[k] for k in sorted(ordered))==data
+    assert all(n>0 for _,n in values),values
+    await asyncio.gather(*(close(path[1]) for path in paths))
     bad=await lane(0,os.urandom(16),b"\x99"*32);assert await exact(bad[0],1,5)==b"\x01";await close(bad[1])
     for h in ["127.0.0.1","169.254.169.254","::1","10.0.0.2","224.0.0.1"]:
         try:await public_dial(h,443,set());raise AssertionError(h)
         except ValueError:pass
     listener.close();echo_listener.close();origin.close();await listener.wait_closed();await echo_listener.wait_closed();await origin.wait_closed()
-    print("PASS WSS reverse proxy two-path 1 MiB full-duplex ordered echo, both lanes used, auth denial, private/multicast destination rejection")
+    print(f"PASS WSS reverse proxy {count}-path 1 MiB full-duplex ordered echo, all lanes used, auth denial, private/multicast destination rejection")
 if __name__=="__main__":
     if len(sys.argv)>2 and sys.argv[1]=="--fixture":asyncio.run(fixture(sys.argv[2]))
     else:
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-keyout",d+"/key.pem","-out",d+"/cert.pem","-days","1","-subj","/CN=relay.test","-addext","subjectAltName=DNS:relay.test"],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-            asyncio.run(test(d))
+            asyncio.run(test(d));asyncio.run(test(d,5))

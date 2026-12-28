@@ -47,4 +47,4 @@ async def serve_bond(server,host,port,ssl_context=None):
         return None
     async def handler(ws,path=None):
         await server.handle(Reader(ws),Writer(ws))
-    return await serve(handler,host,port,ssl=ssl_context,process_request=check,max_size=LIMIT,max_queue=8,read_limit=LIMIT,write_limit=LIMIT,compression=None,ping_interval=20,ping_timeout=20,close_timeout=2)
+    return await serve(handler,host,port,ssl=ssl_context,process_request=check,extra_headers={"X-IranPro-Bonding":"3"},max_size=LIMIT,max_queue=8,read_limit=LIMIT,write_limit=LIMIT,compression=None,ping_interval=20,ping_timeout=20,close_timeout=2)

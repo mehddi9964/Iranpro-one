@@ -224,7 +224,7 @@ public final class MainActivity extends Activity {
     if(bondSettings!=null){
      int[] pair=BondClient.nodes(profiles,selected);
      if(pair==null){toast("کانفیگ Eco برای Bonding پیدا نشد");return;}
-     candidate=new BondClient(BondClient.Config.from(bondSettings),pair,selected);config=candidate.routeConfig(config);
+     BondClient.Config bc=BondClient.Config.from(bondSettings);android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);if(bc.speed&&pm!=null&&pm.isPowerSaveMode())bc=new BondClient.Config(bc.host,bc.port,bc.token,false);candidate=new BondClient(bc,pair,selected);config=candidate.routeConfig(config);
     }
    }
    IranVpnService.pendingTuning=tuning;IranVpnService.pendingSmart=smart;IranVpnService.pendingDiagnostics=session;IranVpnService.pendingExcluded=new HashSet<>(pref.getStringSet("excluded",Collections.emptySet()));IranVpnService.pendingBond=candidate;IranVpnService.pendingConfig=config;
@@ -376,7 +376,7 @@ public final class MainActivity extends Activity {
   orbLabel.setText(live?(s.equals("stopping")?"در حال قطع…":up?"قطع اتصال":"لغو اتصال"):"اتصال به VPN");orbLabel.setEnabled(!s.equals("stopping"));orbLabel.setTextColor(WHITE);
   long start=IranVpnService.started,sec=Math.max(0,(SystemClock.elapsedRealtime()-start)/1000);
   caption.setText(up?(IranVpnService.verifiedMs>=0?"اتصال در "+fa(String.format(Locale.US,"%.1f",IranVpnService.verifiedMs/1000d))+" ثانیه":"اینترنت تأیید شد")+(start>0?"  •  "+fa(String.format(Locale.US,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60)):""):live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای شروع اتصال را بزنید");
-  BondClient b=IranVpnService.bond;if(b!=null&&live){b.refresh();caption.append("\nBonding Eco • "+(b.paired.get()>0?"دو مسیر فعال":b.fallback.get()>0?"مسیر معمول Eco":b.failures.get()>0?"آماده تلاش مجدد":"در انتظار ارتباط وب")+"\n"+bondLaneLabel(b,0)+" | "+bondLaneLabel(b,1)+"\n"+fa("تست شده: "+b.tested.get()+"/"+b.total.get())+"\n"+fa("۱ ↑ "+bytes(b.up.get(0))+" ↓ "+bytes(b.down.get(0))+"  |  ۲ ↑ "+bytes(b.up.get(1))+" ↓ "+bytes(b.down.get(1))));}
+  BondClient b=IranVpnService.bond;if(b!=null&&live){b.refresh();caption.append("\nBonding Eco • "+(b.config.speed?"افزایش سرعت":"استاندارد")+" • "+(b.paired.get()>0?fa(""+b.activePaths.get())+" مسیر در "+fa(""+b.paired.get())+" جریان":b.fallback.get()>0?"مسیر معمول Eco":b.failures.get()>0?"آماده تلاش مجدد":"در انتظار ارتباط وب")+"\n"+fa("تست شده: "+b.tested.get()+"/"+b.total.get()));for(int i=0;i<5;i++){if(b.laneTags.get(i).isEmpty())continue;caption.append("\n"+bondLaneLabel(b,i)+" • "+fa("↑ "+bytes(b.up.get(i))+" ↓ "+bytes(b.down.get(i))));}}
   homePing.setText(up&&IranVpnService.latencyMs>=0?fa(IranVpnService.latencyMs+" ms"):"—");
  }
  LinearLayout page(String heading){LinearLayout p=pad(content,16);add(p,t(heading,27,WHITE,true));space(p,7);View line=new View(this);line.setBackground(gradient(0xff0b1528,0xff378af8,4,0));add(p,line);line.getLayoutParams().height=dp(3);space(p,18);return p;}
@@ -412,17 +412,18 @@ public final class MainActivity extends Activity {
  String bondLaneLabel(BondClient b,int i){String tag=b.laneTags.get(i);int index=-1;try{if(tag.equals("proxy"))index=b.selected;else if(tag.startsWith("node-"))index=Integer.parseInt(tag.substring(5));}catch(Exception ignored){}String name=index>=0&&index<profiles.size()?profiles.get(index).label:"مسیر "+fa(""+(i+1));long ping=b.pings.get(i);return name+(ping>0?" • "+fa(""+ping)+" ms":"")+" • "+b.laneStatus.get(i);}
  void bondSettings(LinearLayout p){
   if(!"eco".equals(currentTier())||book==null)return;
-  LinearLayout c=card(p,PANEL,22);accent(c,R.drawable.atlas_signal,"IranPro Bonding • آزمایشی","تجمیع دو مسیر TCP • Cloudflare WSS",CYAN);space(c,8);
+  LinearLayout c=card(p,PANEL,22);accent(c,R.drawable.atlas_signal,"IranPro Bonding • آزمایشی","تجمیع ۲ تا ۵ مسیر TCP • Cloudflare WSS",CYAN);space(c,8);
   final String id=book.activeId();JSONObject saved=null;try{saved=ProfileStore.loadBond(this,id);}catch(Exception e){add(c,t("خواندن تنظیمات امن ناموفق بود",12,GOLD,false));return;}
   EditText host=new EditText(this);field(host);host.setTextColor(WHITE);host.setHintTextColor(MUTED);host.setText(saved==null?"bot1.iranpro1.site":saved.optString("host"));host.setSingleLine(true);host.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);host.setTextDirection(View.TEXT_DIRECTION_LTR);add(c,t("دامنه سرور",13,WHITE,false));add(c,host);space(c,6);
   EditText port=new EditText(this);field(port);port.setTextColor(WHITE);port.setText(""+(saved==null?443:"wss".equals(saved.optString("transport"))?saved.optInt("port",443):443));port.setSingleLine(true);port.setInputType(InputType.TYPE_CLASS_NUMBER);add(c,t("پورت WSS",13,WHITE,false));add(c,port);space(c,6);
   EditText token=new EditText(this);field(token);token.setTextColor(WHITE);token.setHintTextColor(MUTED);token.setHint(saved==null?"کلید ۶۴ کاراکتری":"کلید ذخیره شده؛ برای تغییر وارد کنید");token.setSingleLine(true);token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);add(c,t("کلید دسترسی آزمایشی",13,WHITE,false));add(c,token);space(c,6);
+  Switch speed=new Switch(this);speed.setText("حالت افزایش سرعت (حداکثر ۵ مسیر)");speed.setTextColor(WHITE);speed.setChecked(saved!=null&&saved.optBoolean("speed",false));speed.setMinHeight(dp(52));add(c,speed);add(c,t("نیازمند Relay ۰.۳؛ با سرور قدیمی حداکثر دو مسیر است. در حالت ذخیره باتری گوشی، اتصال بعدی به دو مسیر محدود می‌شود.",12,MUTED,false));space(c,6);
   final JSONObject existing=saved;int[] pair=BondClient.nodes(profiles,selected);
   add(c,t(pair==null?"کانفیگ Eco پیدا نشد":"انتخاب خودکار از "+fa(""+pair.length)+" کانفیگ؛ تست دسترسی WSS قبل از انتخاب",12,MUTED,false));space(c,6);
   add(c,t("فقط TCP پورت ۸۰ و ۴۴۳؛ UDP و سایر ارتباط‌ها با روش معمول. در صورت شکست راه‌اندازی، ارتباط جدید از مسیر معمول Eco عبور می‌کند و IP خروجی ممکن است تغییر کند. قطع مسیر وسط انتقال ممکن است ارتباط را قطع کند. کلید فقط برای آزمون خصوصی است.",12,MUTED,false));space(c,8);
   add(c,button(saved==null?"فعال‌سازی Bonding":"ذخیره تنظیمات Bonding",true,()->{
    if(!accountReady())return;if(BondClient.nodes(profiles,selected)==null){toast("کانفیگ Eco پیدا نشد");return;}
-   try{String key=token.getText().toString().trim();if(key.isEmpty()&&existing!=null)key=existing.optString("token");BondClient.Config cfg=new BondClient.Config(host.getText().toString(),Integer.parseInt(port.getText().toString()),key);
+   try{String key=token.getText().toString().trim();if(key.isEmpty()&&existing!=null)key=existing.optString("token");BondClient.Config cfg=new BondClient.Config(host.getText().toString(),Integer.parseInt(port.getText().toString()),key,speed.isChecked());
     ProfileStore.saveBond(this,id,cfg.json());token.setText("");toast("برای اتصال بعدی فعال شد");go(0);
    }catch(Exception e){toast("دامنه، پورت و کلید ۶۴ کاراکتری را بررسی کنید");}
   }));

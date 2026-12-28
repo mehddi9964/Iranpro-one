@@ -17,18 +17,18 @@ const window = 2*1024*1024
 const idle = 120*time.Second
 
 type frame struct { offset uint64; data []byte; lane int }
-type counters struct { up, down [2]atomic.Uint64 }
+type counters struct { up, down [5]atomic.Uint64 }
 type bondedConn struct {
  read, write net.Conn
  readPump, writePump net.Conn
- lanes [2]net.Conn
+ lanes []net.Conn
  cancel context.CancelFunc
  ctx context.Context
  closeOnce sync.Once
  onClose func()
  stats *counters
 }
-func newBondedConn(ctx context.Context,cancel context.CancelFunc,lanes [2]net.Conn,stats *counters,onClose func()) *bondedConn {
+func newBondedConn(ctx context.Context,cancel context.CancelFunc,lanes []net.Conn,stats *counters,onClose func()) *bondedConn {
  r,rp:=net.Pipe();w,wp:=net.Pipe()
  b:=&bondedConn{read:r,write:w,readPump:rp,writePump:wp,lanes:lanes,ctx:ctx,cancel:cancel,stats:stats,onClose:onClose}
  go b.run()
@@ -68,36 +68,39 @@ func (b *bondedConn) run(){
  // before it observes EOF can turn a successful transfer into ErrClosedPipe.
  normal:=false
  defer func(){if normal{b.finish()}else{_ = b.Close()}}()
- queues:=[2]chan frame{make(chan frame,12),make(chan frame,12)}
+ queues:=make([]chan frame,len(b.lanes));for i:=range queues{queues[i]=make(chan frame,8)}
+ ready:=make(chan int,len(b.lanes));for i:=range queues{ready<-i}
  incoming:=make(chan frame,16)
- done:=make(chan error,6)
+ done:=make(chan error,2+2*len(b.lanes))
  send:=func(q chan frame,f frame)error{select{case q<-f:return nil;case <-b.ctx.Done():return b.ctx.Err()}}
  worker:=func(fn func()error){go func(){done<-fn()}()}
  worker(func()error{
-  var offset uint64;lane:=0;buf:=make([]byte,chunk)
+  var offset uint64;buf:=make([]byte,chunk)
   for{n,e:=b.writePump.Read(buf);if n>0{
-   if se:=send(queues[lane],frame{offset:offset,data:append([]byte(nil),buf[:n]...)});se!=nil{return se};offset+=uint64(n);lane^=1
+   var lane int;select{case lane=<-ready:case <-b.ctx.Done():return b.ctx.Err()}
+   if se:=send(queues[lane],frame{offset:offset,data:append([]byte(nil),buf[:n]...)});se!=nil{return se};offset+=uint64(n)
   };if e!=nil{if !errors.Is(e,io.EOF){return e};for _,q:=range queues{if se:=send(q,frame{offset:offset});se!=nil{return se}};return nil}}
  })
  for i:=range b.lanes{
   idx:=i
   worker(func()error{for{select{case <-b.ctx.Done():return b.ctx.Err();case f:=<-queues[idx]:
-   if e:=writeFrame(b.lanes[idx],f);e!=nil{return e};b.stats.up[idx].Add(uint64(len(f.data)));if len(f.data)==0{return nil}
+   if e:=writeFrame(b.lanes[idx],f);e!=nil{return e};b.stats.up[idx].Add(uint64(len(f.data)));if len(f.data)==0{return nil};select{case ready<-idx:case <-b.ctx.Done():return b.ctx.Err()}
   }}})
   worker(func()error{for{f,e:=readFrame(b.lanes[idx]);if e!=nil{return e};f.lane=idx
    b.stats.down[idx].Add(uint64(len(f.data)));if e=send(incoming,f);e!=nil{return e};if len(f.data)==0{return nil}
   }})
  }
- worker(func()error{return reorder(b.ctx,incoming,b.readPump)})
- for i:=0;i<6;i++{select{case <-b.ctx.Done():return;case e:=<-done:if e!=nil{return}}}
+ worker(func()error{return reorderN(b.ctx,incoming,b.readPump,len(b.lanes))})
+ for i:=0;i<2+2*len(b.lanes);i++{select{case <-b.ctx.Done():return;case e:=<-done:if e!=nil{return}}}
  normal=true
 }
-func reorder(ctx context.Context,in chan frame,dest net.Conn)error{
+func reorder(ctx context.Context,in chan frame,dest net.Conn)error{return reorderN(ctx,in,dest,2)}
+func reorderN(ctx context.Context,in chan frame,dest net.Conn,count int)error{
  defer dest.Close()
- pending:=make(map[uint64][]byte);var next,end uint64;ends:=0;size:=0;var finished [2]bool
+ pending:=make(map[uint64][]byte);var next,end uint64;ends:=0;size:=0;finished:=make([]bool,count)
  for{select{case <-ctx.Done():return ctx.Err();case f:=<-in:
   n:=uint64(len(f.data))
-  if finished[f.lane]||f.offset<next||f.offset-next>window||f.offset+n<f.offset{return errors.New("invalid sequence")}
+  if f.lane<0||f.lane>=count||finished[f.lane]||f.offset<next||f.offset-next>window||f.offset+n<f.offset{return errors.New("invalid sequence")}
   if n==0{
    if ends>0&&end!=f.offset{return errors.New("mismatched fin")}
    end=f.offset;ends++;finished[f.lane]=true
@@ -106,6 +109,6 @@ func reorder(ctx context.Context,in chan frame,dest net.Conn)error{
    pending[f.offset]=f.data;size+=len(f.data)
    for{p,ok:=pending[next];if !ok{break};delete(pending,next);next+=uint64(len(p));size-=len(p);_ = dest.SetWriteDeadline(time.Now().Add(idle));if e:=fullWrite(dest,p);e!=nil{return e}}
   }
-  if ends==2{if end!=next||size!=0{return errors.New("missing data")};return nil}
+  if ends==count{if end!=next||size!=0{return errors.New("missing data")};return nil}
  }}
 }
