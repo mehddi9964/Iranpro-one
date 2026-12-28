@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package libbox
+
+import "github.com/sagernet/sing-box/protocol/iranprobond"
+
+// IranProBondStatus returns only aggregate counters and stage codes, never credentials.
+func IranProBondStatus() string { return iranprobond.Status() }

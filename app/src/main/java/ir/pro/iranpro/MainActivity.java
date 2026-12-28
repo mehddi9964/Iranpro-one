@@ -224,7 +224,7 @@ public final class MainActivity extends Activity {
     if(bondSettings!=null){
      int[] pair=BondClient.nodes(profiles,selected);
      if(pair==null){toast("Bonding به دو کانفیگ متفاوت Eco نیاز دارد؛ تنظیمات را بررسی کنید");return;}
-     candidate=new BondClient(BondClient.Config.from(bondSettings),session,pair);config=candidate.routeConfig(config);
+     candidate=new BondClient(BondClient.Config.from(bondSettings),pair,selected);config=candidate.routeConfig(config);
     }
    }
    IranVpnService.pendingTuning=tuning;IranVpnService.pendingSmart=smart;IranVpnService.pendingDiagnostics=session;IranVpnService.pendingExcluded=new HashSet<>(pref.getStringSet("excluded",Collections.emptySet()));IranVpnService.pendingBond=candidate;IranVpnService.pendingConfig=config;
@@ -376,7 +376,7 @@ public final class MainActivity extends Activity {
   orbLabel.setText(live?(s.equals("stopping")?"در حال قطع…":up?"قطع اتصال":"لغو اتصال"):"اتصال به VPN");orbLabel.setEnabled(!s.equals("stopping"));orbLabel.setTextColor(WHITE);
   long start=IranVpnService.started,sec=Math.max(0,(SystemClock.elapsedRealtime()-start)/1000);
   caption.setText(up?(IranVpnService.verifiedMs>=0?"اتصال در "+fa(String.format(Locale.US,"%.1f",IranVpnService.verifiedMs/1000d))+" ثانیه":"اینترنت تأیید شد")+(start>0?"  •  "+fa(String.format(Locale.US,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60)):""):live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای شروع اتصال را بزنید");
-  BondClient b=IranVpnService.bond;if(b!=null&&live){caption.append("\nBonding Eco • "+(b.paired.get()>0?"دو مسیر فعال":b.fallback.get()>0?"مسیر معمول Eco":b.failures.get()>0?"آماده تلاش مجدد":"در انتظار ارتباط وب")+"\n"+b.laneStatus.get(0)+" | "+b.laneStatus.get(1)+"\n"+fa("۱ ↑ "+bytes(b.up.get(0))+" ↓ "+bytes(b.down.get(0))+"  |  ۲ ↑ "+bytes(b.up.get(1))+" ↓ "+bytes(b.down.get(1))));}
+  BondClient b=IranVpnService.bond;if(b!=null&&live){b.refresh();caption.append("\nBonding Eco • "+(b.paired.get()>0?"دو مسیر فعال":b.fallback.get()>0?"مسیر معمول Eco":b.failures.get()>0?"آماده تلاش مجدد":"در انتظار ارتباط وب")+"\n"+b.laneStatus.get(0)+" | "+b.laneStatus.get(1)+"\n"+fa("۱ ↑ "+bytes(b.up.get(0))+" ↓ "+bytes(b.down.get(0))+"  |  ۲ ↑ "+bytes(b.up.get(1))+" ↓ "+bytes(b.down.get(1))));}
   homePing.setText(up&&IranVpnService.latencyMs>=0?fa(IranVpnService.latencyMs+" ms"):"—");
  }
  LinearLayout page(String heading){LinearLayout p=pad(content,16);add(p,t(heading,27,WHITE,true));space(p,7);View line=new View(this);line.setBackground(gradient(0xff0b1528,0xff378af8,4,0));add(p,line);line.getLayoutParams().height=dp(3);space(p,18);return p;}
@@ -483,7 +483,7 @@ public final class MainActivity extends Activity {
    space(card,8);TextView del=button("حذف همین اشتراک",false,()->deleteAccount(id));del.setTextColor(0xffffb0ac);add(card,del);space(p,10);
   }
   space(p,10);heading(p,"تنظیمات و خدمات","");add(p,button("تنظیمات اتصال",false,this::connectionOptions));space(p,9);add(p,button("مسیریابی برنامه‌ها",false,this::appRouting));space(p,9);add(p,button("خرید اشتراک",false,()->go(5)));space(p,9);add(p,button("حریم خصوصی",false,this::privacy));
-  space(p,12);add(p,button("سفارش‌های من",false,this::showOrders));space(p,16);add(p,mid("IranPro One • Beta 21.2 • Universal\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
+  space(p,12);add(p,button("سفارش‌های من",false,this::showOrders));space(p,16);add(p,mid("IranPro One • Beta 22 • Native Core\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
  }
 
  void share(String text,Uri file){
