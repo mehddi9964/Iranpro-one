@@ -111,11 +111,29 @@ systemctl restart iranpro-bonding
 for i in {1..10}; do if ss -H -ltn "sport = :$port" | grep -q "127.0.0.1:$port";then break;fi;sleep 1;done
 systemctl is-active --quiet iranpro-bonding
 systemctl reload nginx
-# Local TLS + HTTP upgrade, with no token exposed.
-curl --noproxy '*' --resolve "$domain:443:127.0.0.1" -sS --http1.1 --max-time 3 -D "$backup/upgrade.headers" -o /dev/null \
-  -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
-  -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://$domain/iranpro-bonding/v2" 2>/dev/null || true
-grep -Eq '^HTTP/1\.[01] 101 ' "$backup/upgrade.headers" || { echo "Local WebSocket upgrade failed";exit 1; }
+# Verify the origin first and then wait for the Nginx reload to take effect.
+# systemctl reload can return before the new workers are accepting requests.
+check_upgrade(){
+ local label="$1" url="$2";shift 2
+ local n code header="$backup/$label.headers"
+ for n in {1..10}; do
+  : > "$header"
+  curl --noproxy '*' "$@" -sS --http1.1 --connect-timeout 2 --max-time 3 -D "$header" -o /dev/null \
+    -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+    -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$url" 2>"$backup/$label.curl.log" || true
+  if grep -Eq '^HTTP/1\.[01] 101([[:space:]]|$)' "$header"; then
+   echo "$label: HTTP 101 OK";return 0
+  fi
+  code="$(awk '/^HTTP\// {print $2}' "$header" | tail -n 1)"
+  echo "$label attempt $n/10: HTTP ${code:-no-response}; retrying" >&2
+  sleep 1
+ done
+ echo "$label WebSocket upgrade failed; last response:" >&2
+ cat "$header" "$backup/$label.curl.log" >&2
+ return 1
+}
+check_upgrade origin "http://127.0.0.1:$port/iranpro-bonding/v2"
+check_upgrade upgrade "https://$domain/iranpro-bonding/v2" --resolve "$domain:443:127.0.0.1"
 curl --noproxy '*' --resolve "$domain:443:127.0.0.1" -fsS --max-time 8 "https://$domain/healthz" >/dev/null
 systemctl enable iranpro-bonding
 # TLS terminates in Nginx; existing panel cert renewal already reloads Nginx.
