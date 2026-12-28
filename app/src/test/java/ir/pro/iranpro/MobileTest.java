@@ -30,7 +30,21 @@ public class MobileTest {
   byte[] result=SalesApi.optimize(out.toByteArray());
   assertTrue(result.length>0&&result.length<320*1024);assertEquals(255,result[0]&255);assertEquals(216,result[1]&255);
   assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",SalesApi.digest("abc".getBytes("UTF-8")));
-  assertEquals(65536,SalesApi.CHUNK);
+  assertEquals(8192,SalesApi.CHUNK);
+ }
+ @Test public void adaptiveReceiptRetry()throws Exception{
+  byte[] receipt=new byte[40000];new java.util.Random(1).nextBytes(receipt);
+  JSONObject plan=new JSONObject().put("id",1).put("price",1000);ArrayList<Integer> counts=new ArrayList<>();java.io.ByteArrayOutputStream received=new java.io.ByteArrayOutputStream();
+  JSONObject response=SalesApi.uploadPrepared("order","token",plan,receipt,"application/pdf",body->{
+   JSONObject part=new JSONObject(new String(body,java.nio.charset.StandardCharsets.UTF_8));int count=part.getInt("count"),i=part.getInt("index");counts.add(count);
+   assertEquals("order",part.getString("id"));assertEquals("token",part.getString("token"));
+   if(count==5)throw new SalesApi.HttpFailure(408,"timeout");
+   assertEquals(20,count);assertEquals(SalesApi.digest(receipt),part.getString("sha256"));
+   byte[] raw=android.util.Base64.decode(part.getString("data"),android.util.Base64.NO_WRAP);assertTrue(raw.length<=2048);received.write(raw);
+   return new JSONObject().put("status",i==count-1?"submitted":"receiving");
+  });
+  assertEquals("submitted",response.getString("status"));assertEquals(Arrays.asList(5,5),counts.subList(0,2));assertArrayEquals(receipt,received.toByteArray());
+  assertEquals(65536,SalesApi.chunkSize(8*1024*1024,2048));assertFalse(SalesApi.retryable(new SalesApi.HttpFailure(400,"bad")));assertFalse(SalesApi.retryable(new javax.net.ssl.SSLHandshakeException("cert")));
  }
  @Test public void screens() throws Exception {
   for(int[] s:new int[][]{{320,568,100},{360,640,100},{393,852,100},{430,932,130},{320,568,180},{800,360,100},{640,320,150}}){

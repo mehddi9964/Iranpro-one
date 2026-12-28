@@ -1,3 +1,6 @@
+## Beta 16
+Receipt upload reliability: fixed Content-Length streaming, 8 KiB chunks (bounded by the existing panel limits), retry for transient DNS/network errors and HTTP 408, and adaptive 2 KiB fallback. Existing HTTPS certificate validation and order UUID/token idempotency are retained. Compatible with Panel 3.2.4; no server upgrade required.
+
 ## Beta 15
 Compact welcome layout, dedicated subscription import page, enhanced connection state animations and persistent order timeline. Panel 3.2.4 assigns independent Eco-N and Elite-N codes after valid receipt submission; no customer name is required. Authenticated order status is checked every 25 seconds while open, with up to 3 pending requests per cycle; issued subscriptions import automatically when the app has no existing profile and is idle. Existing subscriptions are never silently overwritten. A user can explicitly activate another order from order history after disconnecting. No changes to VPN core.
 
