@@ -55,7 +55,8 @@ async def fixture(directory):
     async def socks(r,w):
         others=None
         try:
-            assert await exact(r,3,5)==b"\x05\x01\x02"
+            version,n=await exact(r,2,5);assert version==5 and n>0
+            methods=await exact(r,n,5);assert 2 in methods
             w.write(b"\x05\x02");await w.drain()
             version,n=await exact(r,2,5);assert version==1
             user=await exact(r,n,5);assert user in (b"node-0",b"node-1")

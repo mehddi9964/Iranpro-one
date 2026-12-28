@@ -36,7 +36,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  private static synchronized void setupCore(Context context)throws Exception{
   if(setupDone)return;File base=new File(context.getFilesDir(),"core");File work=new File(base,"work");File temp=new File(context.getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
   go.Seq.setContext(context.getApplicationContext());
-  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.21.1");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
+  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.21.2");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
  }
  private ConnectivityManager cm;
  private ConnectivityManager.NetworkCallback netCallback,verificationCallback;
@@ -70,7 +70,12 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
     if(stopping||g!=generation)return;
     setupCore(getApplicationContext());
     Libbox.checkConfig(config);
-    if(bond!=null)bond.start();
+    if(bond!=null){
+     // Protect only localhost SOCKS sockets; never create a direct remote connection.
+     bond.protectSocket=socket->{if(!protect(socket))throw new IOException("Loopback protection failed");};
+     bond.resolver=host->{Network vpn=vpnNetwork();if(vpn==null)throw new UnknownHostException("VPN network unavailable");return vpn.getAllByName(host);};
+     bond.start();
+    }
     if(stopping||g!=generation)return;
     server=Libbox.newCommandServer(this,this);server.start();server.startOrReloadService(config,new OverrideOptions());
     if(stopping||g!=generation)return;

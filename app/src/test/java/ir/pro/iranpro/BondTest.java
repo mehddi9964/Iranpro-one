@@ -30,6 +30,31 @@ public class BondTest {
   Diagnostics.Session sess=new Diagnostics.Session(Integer.parseInt(ports[1]),2,"fixture-secret",0);
   BondClient.Config cfg=new BondClient.Config("relay.test",Integer.parseInt(ports[0]),token.toString());
   try(BondClient b=new BondClient(cfg,sess,new int[]{0,1},ssl.getSocketFactory());Socket client=new Socket("127.0.0.1",b.listener.getLocalPort())){
+   Process core=null;
+   String corePath=System.getenv("IRANPRO_BOND_CORE");
+   if(corePath!=null){
+    ArrayList<Profiles.Profile> profiles=new ArrayList<>();
+    for(int i=0;i<2;i++)profiles.add(new Profiles.Profile("Test "+i,"socks","127.0.0.1",sess.port,Profiles.obj("type","socks","version","5","server","127.0.0.1","server_port",sess.port,"username","node-"+i,"password",sess.password)));
+    Diagnostics.Session local=Diagnostics.Session.create(2,0);
+    // Construct a dedicated BondClient with a distinct central diagnostics port.
+    String base=Diagnostics.config(Profiles.config(profiles,-1),profiles,-1,local);
+    // routeConfig uses b.session which points to the fixture upstream. Drop that original
+    // diagnostic listener (the fixture owns its port); bind only the dedicated lanes.
+    JSONObject runtime=new JSONObject(b.routeConfig(base));
+    JSONArray old=runtime.getJSONArray("inbounds"),lanes=new JSONArray();
+    for(int j=0;j<old.length();j++)if(old.getJSONObject(j).optString("tag").startsWith("bond-lane-"))lanes.put(old.get(j));
+    runtime.put("inbounds",lanes);runtime.remove("dns");JSONObject route=runtime.getJSONObject("route");route.remove("default_domain_resolver");route.remove("auto_detect_interface");
+    // No urltest probes are needed in this fixture; both lanes already route by tag.
+    JSONArray outs=runtime.getJSONArray("outbounds");JSONArray safeOuts=new JSONArray();
+    for(int j=0;j<outs.length();j++)if(!outs.getJSONObject(j).optString("tag").equals("proxy"))safeOuts.put(outs.get(j));
+    runtime.put("outbounds",safeOuts);route.put("final","node-0");
+    JSONArray allRules=route.getJSONArray("rules");JSONArray laneRules=new JSONArray();laneRules.put(allRules.get(0));laneRules.put(allRules.get(1));route.put("rules",laneRules);
+    Path config=dir.resolve("real-core-"+rejected+".json");Files.write(config,runtime.toString().getBytes("UTF-8"));
+    core=new ProcessBuilder(corePath,"run","-c",config.toString()).redirectErrorStream(true).redirectOutput(dir.resolve("core-"+rejected+".log").toFile()).start();
+    boolean ready=false;for(int tries=0;tries<50;tries++){try(Socket check=new Socket("127.0.0.1",b.laneSession(0).port)){ready=true;break;}catch(IOException wait){Thread.sleep(100);}}
+    if(!ready){core.destroy();throw new IOException("Real core did not start: "+new String(Files.readAllBytes(dir.resolve("core-"+rejected+".log"))));}
+   }
+   try{
    b.start();client.setSoTimeout(20000);DataInputStream in=new DataInputStream(client.getInputStream());DataOutputStream out=new DataOutputStream(client.getOutputStream());
    out.write(new byte[]{5,1,2});out.flush();assertEquals(5,in.readUnsignedByte());assertEquals(2,in.readUnsignedByte());
    byte[] pwd=b.password.getBytes("US-ASCII");out.write(new byte[]{1,4,98,111,110,100});out.writeByte(pwd.length);out.write(pwd);out.flush();assertEquals(1,in.readUnsignedByte());assertEquals(0,in.readUnsignedByte());
@@ -46,6 +71,8 @@ public class BondTest {
     assertEquals(payload.length,b.up.get(0)+b.up.get(1));assertEquals(payload.length,b.down.get(0)+b.down.get(1));
     System.out.println("PASS Android Java BondClient + Python WSS reverse proxy: 2 MiB same TCP flow, byte-for-byte, both directions both lanes");}
    }finally{send.shutdownNow();}
+   if(core!=null)System.out.println("PASS real sing-box authenticated dedicated SOCKS lane routing + WSS");
+   }finally{if(core!=null){core.destroy();if(!core.waitFor(5,TimeUnit.SECONDS))core.destroyForcibly();}}
   }
  }
  @Test public void routesAndEligibility()throws Exception{
@@ -59,7 +86,10 @@ public class BondTest {
    String base=Diagnostics.config(Profiles.config(p,-1,false,false,1400,5),p,-1,b.session);
    String config=b.routeConfig(base);JSONObject root=new JSONObject(config);
    JSONArray rules=root.getJSONObject("route").getJSONArray("rules");
-   assertEquals("diagnostics",rules.getJSONObject(0).getJSONArray("inbound").getString(0));
+   assertEquals("bond-lane-0",rules.getJSONObject(0).getJSONArray("inbound").getString(0));
+   assertEquals("node-0",rules.getJSONObject(0).getString("outbound"));assertEquals("node-1",rules.getJSONObject(1).getString("outbound"));
+   assertEquals("diagnostics",rules.getJSONObject(2).getJSONArray("inbound").getString(0));
+   assertNotEquals(b.laneSession(0).port,b.laneSession(1).port);
    JSONObject rule=rules.getJSONObject(rules.length()-1);assertEquals("tcp",rule.getString("network"));assertEquals("eco-bond",rule.getString("outbound"));assertEquals("proxy",root.getJSONObject("route").getString("final"));
    assertEquals("proxy",root.getJSONObject("dns").getJSONArray("servers").getJSONObject(1).getString("detour"));
    Path path=Paths.get("build/fixture/bond-config.json");Files.createDirectories(path.getParent());Files.write(path,config.getBytes("UTF-8"));

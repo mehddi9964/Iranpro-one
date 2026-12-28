@@ -52,6 +52,11 @@ final class BondClient implements Closeable {
  final ExecutorService pool=Executors.newCachedThreadPool(r->{Thread t=new Thread(r,"iranpro-bond");t.setDaemon(true);return t;});
  final Set<Flow> flows=ConcurrentHashMap.newKeySet();final Semaphore permits=new Semaphore(12);
  volatile boolean closed;
+ volatile Diagnostics.SocketPreparation protectSocket;
+ interface Resolver {InetAddress[] resolve(String host)throws IOException;}
+ volatile Resolver resolver;
+ Diagnostics.Session[] laneSessions;
+
  BondClient(Config c,Diagnostics.Session s,int[] n)throws IOException{
   this(c,s,n,(SSLSocketFactory)SSLSocketFactory.getDefault());
  }
@@ -61,8 +66,38 @@ final class BondClient implements Closeable {
   listener=new ServerSocket(0,12,InetAddress.getByName("127.0.0.1"));
  }
  String routeConfig(String base)throws Exception{
-  JSONObject root=new JSONObject(base);root.getJSONArray("outbounds").put(Profiles.obj("type","socks","tag","eco-bond","server","127.0.0.1","server_port",listener.getLocalPort(),"version","5","username","bond","password",password,"network","tcp"));
+  JSONObject root=new JSONObject(base);
+  // Dedicated authenticated loopback listener per lane: route by inbound tag, not auth metadata.
+  // Reserve all three ports simultaneously so lane ports cannot collide.
+  try(ServerSocket a=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"));ServerSocket b=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"))){
+   if(a.getLocalPort()==session.port||b.getLocalPort()==session.port)throw new IOException("Local port conflict");
+   laneSessions=new Diagnostics.Session[]{new Diagnostics.Session(a.getLocalPort(),session.count,session.password,session.epoch),new Diagnostics.Session(b.getLocalPort(),session.count,session.password,session.epoch)};
+  }
+  JSONArray rules=new JSONArray();JSONArray previous=root.getJSONObject("route").getJSONArray("rules");
+  for(int i=0;i<2;i++){
+   String tag="bond-lane-"+i;int node=nodes[i];
+   // Diagnostics.config maps a manually selected profile to proxy; find its actual tag.
+   String outbound=null;for(int j=0;j<previous.length();j++){JSONObject r=previous.getJSONObject(j);JSONArray users=r.optJSONArray("auth_user");if(users!=null&&users.length()==1&&("node-"+node).equals(users.optString(0))){outbound=r.getString("outbound");break;}}
+   if(outbound==null)throw new IOException("Lane route missing");
+   root.getJSONArray("inbounds").put(Profiles.obj("type","socks","tag",tag,"listen","127.0.0.1","listen_port",laneSessions[i].port,"users",Profiles.array(Profiles.obj("username","node-"+node,"password",session.password))));
+   rules.put(Profiles.obj("inbound",Profiles.array(tag),"action","route","outbound",outbound));
+  }
+  for(int i=0;i<previous.length();i++)rules.put(previous.get(i));root.getJSONObject("route").put("rules",rules);
+  root.getJSONArray("outbounds").put(Profiles.obj("type","socks","tag","eco-bond","server","127.0.0.1","server_port",listener.getLocalPort(),"version","5","username","bond","password",password,"network","tcp"));
   root.getJSONObject("route").getJSONArray("rules").put(Profiles.obj("network","tcp","port",Profiles.array(80,443),"action","route","outbound","eco-bond"));return root.toString();
+ }
+ Diagnostics.Session laneSession(int idx){return laneSessions==null?session:laneSessions[idx];}
+ Socket connectLane(int idx,String host,int port,boolean resolveRetry)throws IOException{
+  Diagnostics.Session s=laneSession(idx);
+  try{return Diagnostics.socks(s,nodes[idx],host,port,null,protectSocket);}
+  catch(Diagnostics.SocksFailure e){
+   Resolver r=resolver;if(!resolveRetry||r==null||!e.phase.equals("مسیر مقصد"))throw e;
+   InetAddress[] addresses;try{addresses=r.resolve(host);}catch(IOException|RuntimeException dns){throw new Diagnostics.SocksFailure("DNS تونل",-1,dns);}
+   if(addresses.length==0)throw new Diagnostics.SocksFailure("DNS تونل",-1,null);
+   int attempts=0;Diagnostics.SocksFailure last=e;
+   for(InetAddress ip:addresses){if(attempts++>=2)break;try{return Diagnostics.socks(s,nodes[idx],host,port,ip,protectSocket);}catch(Diagnostics.SocksFailure failure){last=failure;}}
+   throw last;
+  }
  }
  void start(){pool.execute(()->{while(!closed){try{
   Socket sock=listener.accept();if(!permits.tryAcquire()){sock.close();continue;}Flow f=new Flow(sock);flows.add(f);
@@ -84,7 +119,7 @@ final class BondClient implements Closeable {
   BondWebSocket lane(int idx,byte[] sid,String host,int port)throws IOException{
    String stage="SOCKS";
    try{
-    laneStatus.set(idx,"در حال اتصال");Socket raw=Diagnostics.socks(session,nodes[idx],config.host,config.port);track(raw);
+    laneStatus.set(idx,"در حال اتصال");Socket raw=connectLane(idx,config.host,config.port,true);track(raw);
     stage="TLS";SSLSocket tls=(SSLSocket)tlsFactory.createSocket(raw,config.host,config.port,true);track(tls);
     SSLParameters params=tls.getSSLParameters();params.setEndpointIdentificationAlgorithm("HTTPS");tls.setSSLParameters(params);tls.setSoTimeout(18000);tls.startHandshake();
     stage="WSS";BondWebSocket ws=new BondWebSocket(tls,config.host,config.port);
@@ -92,10 +127,10 @@ final class BondClient implements Closeable {
     out.writeBytes("IPB2");out.write(config.secret);out.write(sid);out.writeByte(idx);out.writeByte(domain.length);out.write(domain);out.writeShort(port);ws.out.write(message.toByteArray());
     int result=ws.in.read();if(result!=0){String[] reasons={"","کلید نامعتبر","ظرفیت تکمیل","مسیر دوم نرسید","مقصد ناموفق","نسخه پروتکل"};laneStatus.set(idx,result>0&&result<reasons.length?reasons[result]:"سرور پاسخ نداد");throw new IOException("Relay rejected");}
     tls.setSoTimeout(IDLE);laneStatus.set(idx,"WSS برقرار");return ws;
-   }catch(IOException e){if(!abandoned){String current=laneStatus.get(idx);if(current.equals("در حال اتصال")){String reason=e instanceof SocketTimeoutException?"زمان‌بر":e instanceof SSLException?"گواهی/SSL":e.getMessage()!=null&&e.getMessage().matches("HTTP [0-9]{3}")?e.getMessage():"ناموفق";laneStatus.set(idx,stage+" "+reason);}}throw e;}
+   }catch(IOException e){if(!abandoned){String current=laneStatus.get(idx);if(current.equals("در حال اتصال")){String reason=e instanceof Diagnostics.SocksFailure?((Diagnostics.SocksFailure)e).label():e instanceof SocketTimeoutException?"زمان‌بر":e instanceof SSLException?"گواهی/SSL":e.getMessage()!=null&&e.getMessage().matches("HTTP [0-9]{3}")?e.getMessage():"ناموفق";laneStatus.set(idx,stage+" "+reason);}}throw e;}
   }
   void normalFallback(String host,int port,DataInputStream localIn,OutputStream localOut)throws Exception{
-   Socket raw=Diagnostics.socks(session,nodes[0],host,port);sockets.add(raw);if(ended.get()){closeSocket(raw);throw new IOException("Closed");}
+   Socket raw=connectLane(0,host,port,false);sockets.add(raw);if(ended.get()){closeSocket(raw);throw new IOException("Closed");}
    raw.setSoTimeout(IDLE);local.setSoTimeout(IDLE);fallback.incrementAndGet();
    ArrayList<Future<?>> transfers=new ArrayList<>();
    try{

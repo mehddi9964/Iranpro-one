@@ -42,20 +42,31 @@ final class Diagnostics {
  static int octet(InputStream in)throws IOException{int n=in.read();if(n<0)throw new EOFException();return n;}
  static void skip(InputStream in,int n)throws IOException{exact(in,new byte[n]);}
  static Socket socks(Session s,int index,String host)throws IOException{return socks(s,index,host,443);}
- static Socket socks(Session s,int index,String host,int port)throws IOException{
-  if(index<0||index>=s.count)throw new IOException("Invalid node");
-  Socket sock=new Socket();try{
-   sock.connect(new InetSocketAddress("127.0.0.1",s.port),4000);sock.setSoTimeout(8000);
+ interface SocketPreparation {void prepare(Socket socket)throws IOException;}
+ static final class SocksFailure extends IOException {
+  final String phase;final int code;
+  SocksFailure(String phase,int code,Throwable cause){super(phase,cause);this.phase=phase;this.code=code;}
+  String label(){return phase+(code>=0?" ("+code+")":"")+(getCause() instanceof SocketTimeoutException?" • زمان‌بر":"");}
+ }
+ static Socket socks(Session s,int index,String host,int port)throws IOException{return socks(s,index,host,port,null,null);}
+ static Socket socks(Session s,int index,String host,int port,InetAddress address,SocketPreparation preparation)throws IOException{
+  if(index<0||index>=s.count)throw new SocksFailure("شماره مسیر", -1,null);
+  String phase="اتصال محلی";Socket sock=new Socket();try{
+   if(preparation!=null)preparation.prepare(sock);
+   sock.connect(new InetSocketAddress("127.0.0.1",s.port),4000);sock.setSoTimeout(12000);
    InputStream in=sock.getInputStream();OutputStream out=sock.getOutputStream();
-   out.write(new byte[]{5,1,2});out.flush();if(octet(in)!=5||octet(in)!=2)throw new IOException("SOCKS auth required");
-   byte[] user=("node-"+index).getBytes("US-ASCII"),pass=s.password.getBytes("US-ASCII"),domain=host.getBytes("US-ASCII");if(domain.length<1||domain.length>253||port<1||port>65535)throw new IOException("Destination");
+   phase="روش احراز هویت";out.write(new byte[]{5,1,2});out.flush();if(octet(in)!=5||octet(in)!=2)throw new SocksFailure(phase,-1,null);
+   phase="احراز هویت";byte[] user=("node-"+index).getBytes("US-ASCII"),pass=s.password.getBytes("US-ASCII"),domain=host.getBytes("US-ASCII");if(domain.length<1||domain.length>253||port<1||port>65535)throw new IOException("Destination");
    out.write(1);out.write(user.length);out.write(user);out.write(pass.length);out.write(pass);out.flush();
-   if(octet(in)!=1||octet(in)!=0)throw new IOException("SOCKS auth failed");
-   out.write(new byte[]{5,1,0,3});out.write(domain.length);out.write(domain);out.write(new byte[]{(byte)(port>>>8),(byte)port});out.flush();
-   if(octet(in)!=5||octet(in)!=0||octet(in)!=0)throw new IOException("SOCKS connect failed");
+   if(octet(in)!=1||octet(in)!=0)throw new SocksFailure(phase,-1,null);
+   phase="مسیر مقصد";
+   if(address==null){out.write(new byte[]{5,1,0,3});out.write(domain.length);out.write(domain);}
+   else{byte[] ip=address.getAddress();out.write(new byte[]{5,1,0,(byte)(ip.length==4?1:4)});out.write(ip);}
+   out.write(new byte[]{(byte)(port>>>8),(byte)port});out.flush();
+   int ver=octet(in),status=octet(in),reserved=octet(in);if(ver!=5||status!=0||reserved!=0)throw new SocksFailure(phase,status,null);
    int type=octet(in);if(type==1)skip(in,4);else if(type==4)skip(in,16);else if(type==3)skip(in,octet(in));else throw new IOException("SOCKS address");skip(in,2);
    return sock;
-  }catch(IOException|RuntimeException e){try{sock.close();}catch(IOException ignored){}throw e;}
+  }catch(IOException|RuntimeException e){try{sock.close();}catch(IOException ignored){}if(e instanceof SocksFailure)throw (SocksFailure)e;throw new SocksFailure(phase,-1,e);}
  }
  static String line(InputStream in)throws IOException{
   ByteArrayOutputStream b=new ByteArrayOutputStream();for(int i=0;i<8192;i++){int c=octet(in);if(c=='\n')return b.toString("US-ASCII").trim();b.write(c);}throw new IOException("Header too long");
