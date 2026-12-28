@@ -15,7 +15,7 @@ final class StructuredProfiles {
   JSONArray nodes;boolean clash=false;
   if(data.trim().startsWith("["))nodes=new JSONArray(data);
   else if(data.trim().startsWith("{")){
-   JSONObject root=new JSONObject(data);nodes=root.optJSONArray("outbounds");if(nodes==null){nodes=root.optJSONArray("proxies");clash=true;}if(nodes==null)nodes=Profiles.array(root);
+   JSONObject root=new JSONObject(data);nodes=root.optJSONArray("outbounds");if(nodes==null){nodes=root.optJSONArray("proxies");clash=nodes!=null;}if(nodes==null)nodes=Profiles.array(root);
   }else{
    LoaderOptions limits=new LoaderOptions();limits.setMaxAliasesForCollections(0);limits.setNestingDepthLimit(24);limits.setCodePointLimit(Profiles.LIMIT);limits.setAllowDuplicateKeys(false);
    Object doc=new Yaml(new SafeConstructor(limits)).load(data);
