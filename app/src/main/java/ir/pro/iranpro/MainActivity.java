@@ -36,15 +36,18 @@ public final class MainActivity extends Activity {
  LinearLayout content; TextView status,caption,connectButton,powerButton,serverLabel,subLabel;
  boolean busy=false,destroyed=false; String oldState="";
  final Runnable ticker=new Runnable(){public void run(){if(destroyed)return;updateStatus();ui.postDelayed(this,800);}};
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);getWindow().setStatusBarColor(NAVY);getWindow().setNavigationBarColor(NAVY);liveEnabled=getPreferences(0).getBoolean("livePing",true);load();tab=profiles.isEmpty()&&!active()?4:0;if(b!=null){tab=b.getInt("tab",tab);sort=b.getInt("sort",0);plan=b.getInt("plan",3);elite=b.getBoolean("elite");receipt=b.getParcelable("receipt");draft=b.getString("draft","");String chosen=b.getString("salesPlan","");try{if(!chosen.isEmpty())salePlan=new JSONObject(chosen);}catch(Exception ignored){}customer=b.getString("customer","");}render();if(tab==5)refreshCatalog();}
- String draft=""; EditText supportField;
- @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);b.putInt("sort",sort);b.putInt("plan",plan);b.putBoolean("elite",elite);b.putParcelable("receipt",receipt);b.putString("draft",supportField==null?draft:supportField.getText().toString());b.putString("salesPlan",salePlan==null?"":salePlan.toString());b.putString("customer",customerField==null?customer:customerField.getText().toString());}
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);getWindow().setStatusBarColor(NAVY);getWindow().setNavigationBarColor(NAVY);liveEnabled=getPreferences(0).getBoolean("livePing",true);load();tab=profiles.isEmpty()&&!active()?4:0;if(b!=null){tab=b.getInt("tab",tab);sort=b.getInt("sort",0);plan=b.getInt("plan",3);elite=b.getBoolean("elite");receipt=b.getParcelable("receipt");draft=b.getString("draft","");String chosen=b.getString("salesPlan","");try{if(!chosen.isEmpty())salePlan=new JSONObject(chosen);}catch(Exception ignored){}}render();if(tab==5)refreshCatalog();}
+ String draft="",importDraft=""; EditText supportField,importField;
+ final ExecutorService orderWorker=Executors.newSingleThreadExecutor();
+ final Map<String,String> orderLinks=new HashMap<>();boolean orderChecking=false;int orderCursor=0;
+ final Runnable orderTicker=new Runnable(){public void run(){if(destroyed||!resumed)return;pollOrders(null);ui.postDelayed(this,25000);}};
+ @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",tab);b.putInt("sort",sort);b.putInt("plan",plan);b.putBoolean("elite",elite);b.putParcelable("receipt",receipt);b.putString("draft",supportField==null?draft:supportField.getText().toString());b.putString("salesPlan",salePlan==null?"":salePlan.toString());}
  int width(){return getResources().getConfiguration().screenWidthDp;}
  boolean compact(){return width()<360||getResources().getConfiguration().fontScale>1.18f;}
  LinearLayout adaptive(){return compact()?col():row();}
- @Override protected void onResume(){super.onResume();resumed=true;ui.removeCallbacks(ticker);ticker.run();ui.removeCallbacks(liveTicker);liveTicker.run();}
- @Override protected void onPause(){resumed=false;ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);super.onPause();}
- @Override protected void onDestroy(){destroyed=true;ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);worker.shutdownNow();tests.shutdownNow();liveWorker.shutdown();super.onDestroy();}
+ @Override protected void onResume(){super.onResume();resumed=true;ui.removeCallbacks(ticker);ticker.run();ui.removeCallbacks(liveTicker);liveTicker.run();ui.removeCallbacks(orderTicker);orderTicker.run();}
+ @Override protected void onPause(){resumed=false;ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);ui.removeCallbacks(orderTicker);super.onPause();}
+ @Override protected void onDestroy(){destroyed=true;ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);worker.shutdownNow();tests.shutdownNow();liveWorker.shutdown();ui.removeCallbacks(orderTicker);orderWorker.shutdownNow();super.onDestroy();}
  private void load(){try{JSONObject root=ProfileStore.load(this);if(root==null)return;quota.upload=root.optLong("upload",-1);quota.download=root.optLong("download",-1);quota.total=root.optLong("total",-1);quota.expire=root.optLong("expire",-1);quota.updated=root.optLong("updated",0);source=root.optString("source");selected=root.optInt("selected",-1);JSONArray a=root.getJSONArray("profiles");for(int i=0;i<a.length();i++){JSONObject p=a.getJSONObject(i);profiles.add(new Profiles.Profile(p.getString("label"),p.getString("type"),p.getString("host"),p.getInt("port"),p.getJSONObject("outbound")));}if(selected>=profiles.size())selected=-1;}catch(Exception e){toast("بازیابی اشتراک ناموفق بود؛ دوباره وارد کنید");}}
  int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
  GradientDrawable bg(int color,int radius,int border){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1),border);return d;}
@@ -71,21 +74,28 @@ public final class MainActivity extends Activity {
  boolean active(){String s=IranVpnService.state;return s.equals("starting")||s.equals("tunnel")||s.equals("connected")||s.equals("stopping");}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  void importDialog(){
-  if(active()||testing||liveInFlight){toast("ابتدا اتصال را قطع کنید و منتظر پایان تست بمانید");return;}if(busy){toast("در حال دریافت اشتراک…");return;}
-  LinearLayout wrap=col();wrap.setPadding(dp(19),dp(6),dp(19),dp(8));TextView help=t("با ورود لینک، فهرست قبلی جایگزین می‌شود. لینک HTTPS اشتراک یا کانفیگ VLESS، VMess، Trojan، Shadowsocks، Hysteria2، TUIC یا اشتراک JSON/YAML را وارد کنید.",13,MUTED,false);add(wrap,help);
-  EditText e=new EditText(this);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setHint("https://… یا vless://…");e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);e.setTextDirection(View.TEXT_DIRECTION_LTR);e.setMinLines(3);e.setMaxLines(5);e.setSelectAllOnFocus(false);space(wrap,10);field(e);add(wrap,e);
-  ScrollView form=new ScrollView(this);form.addView(wrap);new AlertDialog.Builder(this).setTitle("افزودن اشتراک").setView(form).setNegativeButton("انصراف",null).setPositiveButton("بررسی و افزودن",(d,w)->importData(e.getText().toString().trim(),false)).show();
+  if(active()||testing||liveInFlight){toast("ابتدا اتصال را قطع کنید و منتظر پایان تست بمانید");return;}if(busy){toast("در حال دریافت اشتراک…");return;}go(8);
  }
- void importData(String raw,boolean refresh){
+ void importPage(){
+  LinearLayout p=page("افزودن اشتراک");LinearLayout c=card(p,PANEL,24);
+  accent(c,R.drawable.link,"لینک اختصاصی شما","لینک اشتراک یا کانفیگ را وارد کنید.",CYAN);space(c,14);
+  importField=new EditText(this);EditText e=importField;field(e);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setHint("https://…\nvless://…");e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);e.setTextDirection(View.TEXT_DIRECTION_LTR);e.setGravity(Gravity.TOP|Gravity.LEFT);e.setMinLines(3);e.setMaxLines(6);e.setText(importDraft);e.setContentDescription("لینک اشتراک");add(c,e);space(c,10);
+  LinearLayout actions=adaptive();weighted(actions,button("چسباندن لینک",false,()->{android.content.ClipboardManager clip=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clip!=null&&clip.hasPrimaryClip()&&clip.getPrimaryClip()!=null){CharSequence v=clip.getPrimaryClip().getItemAt(0).coerceToText(this);if(v!=null)e.setText(v);}else toast("حافظه موقت خالی است");}));gap(actions,8);weighted(actions,button("پاک کردن",false,()->e.setText("")));add(c,actions);space(c,12);
+  add(c,button("بررسی و افزودن اشتراک",true,()->{String raw=e.getText().toString().trim();if(raw.isEmpty()){e.setError("ابتدا لینک را وارد کنید");return;}if(profiles.isEmpty())importData(raw,false);else new AlertDialog.Builder(this).setTitle("جایگزینی اشتراک فعلی؟").setMessage("لینک اشتراک فعلی را نگه دارید. با تأیید شما فهرست موجود جایگزین می‌شود.").setNegativeButton("انصراف",null).setPositiveButton("جایگزینی",(d,w)->importData(raw,false)).show();}));
+  space(p,12);LinearLayout help=card(p,PANEL,22);accent(help,R.drawable.shieldline,"فرمت‌های قابل استفاده","HTTPS • VLESS • VMess • Trojan • Shadowsocks • Hysteria2 • TUIC • JSON/YAML",CYAN);space(help,8);add(help,t("لینک فقط روی دستگاه شما ذخیره می‌شود. اشتراک خریداری‌شده را نیز از سفارش‌های من پیگیری کنید.",13,MUTED,false));space(p,10);add(p,button("سفارش‌های من",false,this::showOrders));
+ }
+ void importData(String raw,boolean refresh){importData(raw,refresh,null,false);}
+ void importData(String raw,boolean refresh,JSONObject order,boolean automatic){
   if(busy||active()||testing||liveInFlight)return;if(raw.isEmpty()){toast("لینک را وارد کنید");return;}
   final Profiles.Profile previous=refresh&&selected>=0?profiles.get(selected):null;
-  busy=true;ProgressDialog progress=ProgressDialog.show(this,"اشتراک","در حال دریافت و اعتبارسنجی…",true,false);
+  busy=true;ProgressDialog progress=automatic?null:ProgressDialog.show(this,"اشتراک","در حال دریافت و اعتبارسنجی…",true,false);
   worker.execute(()->{try{
     Profiles.Quota fresh=new Profiles.Quota();ArrayList<Profiles.Profile> parsed=Profiles.parseAll(raw,fresh);fresh.updated=System.currentTimeMillis();
     String src=raw.startsWith("https://")&&!raw.contains("\n")?raw:"";
     int index=Profiles.restoredIndex(previous,parsed);ProfileStore.save(this,parsed,src,index,fresh);
-    ui.post(()->{if(destroyed)return;progress.dismiss();busy=false;results.clear();profiles=parsed;source=src;quota=fresh;selected=index;go(0);toast(previous!=null&&index<0?"سرور قبلی تغییر کرده؛ انتخاب خودکار فعال شد":parsed.size()+" کانفیگ شناسایی شد");});
-   }catch(Throwable e){ui.post(()->{if(destroyed)return;progress.dismiss();busy=false;toast("هیچ کانفیگ پشتیبانی‌شده‌ای دریافت نشد؛ لینک و اینترنت را بررسی کنید.");});}
+    ui.post(()->{if(destroyed)return;if(progress!=null)progress.dismiss();busy=false;results.clear();profiles=parsed;source=src;quota=fresh;selected=index;importDraft="";if(importField!=null)importField.setText("");if(order!=null){try{JSONObject current=findOrder(order.optString("id"));if(current!=null){current.put("imported",true);saveOrder(current);}}catch(Exception ignored){}}
+     if(!automatic||tab==4||tab==9||tab==0)go(0);else render();toast(order!=null?"اشتراک تأیید شد و به برنامه اضافه شد":previous!=null&&index<0?"سرور قبلی تغییر کرده؛ انتخاب خودکار فعال شد":parsed.size()+" کانفیگ شناسایی شد");});
+   }catch(Throwable e){ui.post(()->{if(destroyed)return;if(progress!=null)progress.dismiss();busy=false;if(!automatic)toast("هیچ کانفیگ پشتیبانی‌شده‌ای دریافت نشد؛ لینک و اینترنت را بررسی کنید.");});}
   });
  }
  void serverDialog(){go(7);}
@@ -177,7 +187,7 @@ public final class MainActivity extends Activity {
   if(profiles.isEmpty()){importDialog();return;}if(busy||testing||liveInFlight)return;
   Intent permission=VpnService.prepare(this);if(permission!=null)startActivityForResult(permission,42);else startVPN();
  }
- @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==70&&result==RESULT_OK&&data!=null&&data.getData()!=null){if(customerField!=null)customer=customerField.getText().toString();receipt=data.getData();render();return;}if(request==42){if(result==RESULT_OK)startVPN();else toast("اجازه VPN داده نشد");}}
+ @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==70&&result==RESULT_OK&&data!=null&&data.getData()!=null){receipt=data.getData();render();return;}if(request==42){if(result==RESULT_OK)startVPN();else toast("اجازه VPN داده نشد");}}
  private void startVPN(){
   try{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!getPreferences(0).getBoolean("asked",false)){getPreferences(0).edit().putBoolean("asked",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},2);}SharedPreferences pref=getPreferences(0);String base=Profiles.config(profiles,selected,pref.getBoolean("lan",false),pref.getBoolean("google",false),pref.getInt("mtu",1400),pref.getInt("minutes",5),pref.getBoolean("iran",false));
   Diagnostics.Session session=Diagnostics.Session.create(profiles.size(),SystemClock.elapsedRealtime());IranVpnService.pendingConfig=Diagnostics.config(base,profiles,selected,session);IranVpnService.pendingDiagnostics=session;IranVpnService.pendingExcluded=new HashSet<>(pref.getStringSet("excluded",Collections.emptySet()));startForegroundService(new Intent(this,IranVpnService.class));toast("در حال راه‌اندازی هسته VPN…");}catch(Exception e){IranVpnService.pendingConfig=null;IranVpnService.pendingDiagnostics=null;toast("ساخت تنظیمات اتصال ناموفق بود");}
@@ -185,13 +195,13 @@ public final class MainActivity extends Activity {
  Profiles.Quota quota=new Profiles.Quota();
  int plan=3; boolean elite=false;
  Uri receipt;
- TextView timer,signal,mode,orbLabel;
+ TextView timer,signal,mode,orbLabel; LinearLayout connectionCard;
  int GOLD=0xffffd681;
  String[] tabs={"خانه","کانفیگ‌ها","مصرف","پشتیبانی","حساب"};
  int[] destinations={0,7,1,2,3};
  int[] icons={R.drawable.house,R.drawable.link,R.drawable.stats,R.drawable.chat,R.drawable.user};
- void go(int n){tab=n;render();if(n==5)refreshCatalog();}
- @Override public void onBackPressed(){if(tab==6){go(5);return;}if(tab!=0&&tab!=4){go(profiles.isEmpty()&&!active()?4:0);return;}super.onBackPressed();}
+ void go(int n){tab=n;render();if(n==5)refreshCatalog();if(n==9)pollOrders(null);}
+ @Override public void onBackPressed(){if(tab==6){go(5);return;}if(tab==8){importDraft="";if(importField!=null)importField.setText("");go(profiles.isEmpty()?4:0);return;}if(tab!=0&&tab!=4){go(profiles.isEmpty()&&!active()?4:0);return;}super.onBackPressed();}
  TextView mid(String text,int size,int tint,boolean bold){TextView v=t(text,size,tint,bold);v.setGravity(Gravity.CENTER);return v;}
  void weighted(LinearLayout l,View v){if(l.getOrientation()==LinearLayout.VERTICAL){add(l,v);return;}l.addView(v,new LinearLayout.LayoutParams(0,-2,1));}
  void gap(LinearLayout l,int n){if(l.getOrientation()==LinearLayout.VERTICAL){space(l,n);return;}l.addView(new View(this),new LinearLayout.LayoutParams(dp(n),1));}
@@ -214,27 +224,27 @@ public final class MainActivity extends Activity {
   }).show());h.addView(right,dp(48),dp(48));add(content,h);space(content,10);
  }
  void render(){
-  if(supportField!=null){draft=supportField.getText().toString();supportField=null;}if(customerField!=null){customer=customerField.getText().toString();customerField=null;}
+  if(supportField!=null){draft=supportField.getText().toString();supportField=null;}if(importField!=null){importDraft=importField.getText().toString();importField=null;}
   timer=signal=mode=orbLabel=caption=homePing=liveLabel=null;orb=null;pingLabels.clear();pingTimes.clear();
   boolean changed=lastTab!=tab;int oldScroll=changed||scroll==null?0:scroll.getScrollY();lastTab=tab;
   LinearLayout root=col();root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.setBackground(gradient(0xff0c1a31,NAVY,0,0));setContentView(root);
-  ScrollView sc=new ScrollView(this);scroll=sc;sc.setVerticalScrollBarEnabled(true);sc.setFillViewport(false);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+  ScrollView sc=new ScrollView(this);scroll=sc;sc.setVerticalScrollBarEnabled(true);sc.setFillViewport(tab==4);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
   content=col();sc.addView(content,new FrameLayout.LayoutParams(-1,-2));int edge=dp(Math.max(0,(width()-540)/2));content.setPadding(edge,0,edge,0);space(content,10);
   if(tab==0)oldState="";if(tab!=4)bar();
-  switch(tab){case 0:home();break;case 1:usage();break;case 2:support();break;case 3:account();break;case 4:welcome();break;case 5:buy();break;case 6:checkout();break;case 7:servers();break;}
+  switch(tab){case 0:home();break;case 1:usage();break;case 2:support();break;case 3:account();break;case 4:welcome();break;case 5:buy();break;case 6:checkout();break;case 7:servers();break;case 8:importPage();break;case 9:ordersPage();break;}
   space(content,12);
-  if(tab!=4&&tab!=5&&tab!=6){LinearLayout outer=pad(root,Math.max(6,(width()-540)/2));LinearLayout n=row();n.setPadding(dp(4),dp(4),dp(4),dp(4));n.setBackground(gradient(0xff10223d,0xff080f20,22,BORDER));for(int i=0;i<destinations.length;i++){final int k=destinations[i];tile(n,icons[i],tab==k?MINT:MUTED,tabs[i],()->go(k));}add(outer,n);space(root,7);}
+  if(tab!=4&&tab!=5&&tab!=6&&tab!=8&&tab!=9){LinearLayout outer=pad(root,Math.max(6,(width()-540)/2));LinearLayout n=row();n.setPadding(dp(4),dp(4),dp(4),dp(4));n.setBackground(gradient(0xff10223d,0xff080f20,22,BORDER));for(int i=0;i<destinations.length;i++){final int k=destinations[i];tile(n,icons[i],tab==k?MINT:MUTED,tabs[i],()->go(k));}add(outer,n);space(root,7);}
   if(oldScroll>0)sc.post(()->sc.scrollTo(0,oldScroll));
   if(changed&&motion()){content.setAlpha(.0f);content.setTranslationY(dp(8));content.animate().alpha(1).translationY(0).setDuration(360).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();}
   updateStatus();
  }
  void welcome(){
-  LinearLayout box=pad(content,16);box.setGravity(Gravity.CENTER_HORIZONTAL);space(box,18);add(box,brand());
-  ConnectionOrb welcome=new ConnectionOrb(this);welcome.state("idle");welcome.setContentDescription("نشان ایران‌پرو");box.addView(welcome,new LinearLayout.LayoutParams(-1,dp(Math.min(235,Math.max(145,getResources().getConfiguration().screenHeightDp/3)))));
-  add(box,mid("به ایران‌پرو خوش آمدید",27,WHITE,true));space(box,6);add(box,mid("اتصال شخصی شما، در یک لمس",15,MUTED,false));space(box,22);
-  LinearLayout intro=card(box,PANEL,22);accent(intro,R.drawable.shieldline,"شروع اتصال","لینک اشتراک خود را وارد کنید یا پلن جدید بخرید.",CYAN);space(box,12);
-  add(box,button("ورود لینک اشتراک",true,this::importDialog));space(box,10);add(box,button("خرید اشتراک",false,()->go(5)));space(box,16);
-  LinearLayout shortcuts=row();tile(shortcuts,R.drawable.chat,MUTED,"پشتیبانی",()->go(2));tile(shortcuts,R.drawable.shieldline,MUTED,"حریم خصوصی",this::privacy);tile(shortcuts,R.drawable.house,MUTED,"خانه",()->go(0));add(box,shortcuts);
+  LinearLayout box=pad(content,18);box.setGravity(Gravity.CENTER_HORIZONTAL);int h=getResources().getConfiguration().screenHeightDp;boolean shortScreen=h<680||compact();space(box,shortScreen?2:16);add(box,brand());
+  ConnectionOrb welcome=new ConnectionOrb(this);welcome.state("welcome");welcome.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);box.addView(welcome,new LinearLayout.LayoutParams(-1,dp(shortScreen?Math.max(76,Math.min(126,h/4)):Math.min(210,h/4))));
+  add(box,mid("به ایران‌پرو خوش آمدید",shortScreen?22:27,WHITE,true));space(box,4);add(box,mid("اتصال امن، در یک لمس",14,MUTED,false));space(box,shortScreen?10:20);
+  add(box,button("ورود لینک اشتراک",true,this::importDialog));space(box,8);add(box,button("خرید اشتراک جدید",false,()->go(5)));space(box,8);
+  add(box,button("سفارش‌ها و فعال‌سازی خودکار",false,this::showOrders));space(box,shortScreen?3:12);
+  LinearLayout shortcuts=row();tile(shortcuts,R.drawable.chat,MUTED,"پشتیبانی",()->go(2));tile(shortcuts,R.drawable.shieldline,MUTED,"حریم خصوصی",this::privacy);add(box,shortcuts);
  }
  String fa(String s){for(int i=0;i<10;i++)s=s.replace((char)('0'+i),(char)('۰'+i));return s;}
  String bytes(long n){if(n<0)return "—";if(n==0)return "۰";return fa(String.format(Locale.US,"%.1f %s",n>=1073741824?n/1073741824d:n/1048576d,n>=1073741824?"GB":"MB"));}
@@ -249,14 +259,14 @@ public final class MainActivity extends Activity {
   }else add(card,mid(profiles.isEmpty()?"برای شروع، اشتراک وارد کنید":"سقف مصرف از پنل دریافت نشده",12,MUTED,false));
  }
  void home(){
-  LinearLayout box=pad(content,14);LinearLayout hero=card(box,PANEL,26);
+  LinearLayout box=pad(content,14);LinearLayout hero=card(box,PANEL,26);connectionCard=hero;
   LinearLayout tag=row();TextView brandTag=t("IRANPRO  /  VPN",11,MUTED,true);brandTag.setGravity(Gravity.LEFT);weighted(tag,brandTag);TextView label=t("وضعیت اتصال",13,WHITE,true);weighted(tag,label);
   signal=mid("",22,WHITE,true);add(hero,tag);space(hero,3);
   orb=new ConnectionOrb(this);orb.setContentDescription("اتصال یا قطع VPN");orb.setFocusable(true);orb.setOnClickListener(v->{orb.tap();toggleConnect();});
-  int orbHeight=Math.min(286,Math.max(175,Math.min(width()-72,getResources().getConfiguration().screenHeightDp/3)));
+  int orbHeight=Math.min(245,Math.max(128,Math.min(width()-72,(getResources().getConfiguration().screenHeightDp-110)/3)));
   hero.addView(orb,new LinearLayout.LayoutParams(-1,dp(orbHeight)));
   add(hero,signal);space(hero,3);caption=mid("",12,MUTED,false);add(hero,caption);space(hero,13);
-  orbLabel=button("اتصال به VPN",true,this::toggleConnect);add(hero,orbLabel);space(hero,12);
+  orbLabel=button("اتصال به VPN",true,this::toggleConnect);orbLabel.setMinHeight(dp(62));orbLabel.setTextSize(17);add(hero,orbLabel);space(hero,12);
   LinearLayout r=adaptive();homePing=metric(r,"پینگ اتصال","—",CYAN);timer=metric(r,"مدت اتصال","—",WHITE);mode=metric(r,"سرور",selected<0?"خودکار":"دستی",WHITE);add(hero,r);space(box,12);
   if(profiles.isEmpty())add(box,button("ورود لینک اشتراک",true,this::importDialog));
   else{LinearLayout server=card(box,PANEL,20);add(server,t("مسیر اتصال",12,MUTED,false));space(server,5);TextView srv=button(selected<0?"انتخاب خودکار  •  "+fa(""+profiles.size())+" سرور":profiles.get(selected).label,false,this::serverDialog);srv.setMaxLines(2);srv.setEllipsize(android.text.TextUtils.TruncateAt.END);add(server,srv);}
@@ -268,11 +278,11 @@ public final class MainActivity extends Activity {
   signal.setText(up?"●  متصل":s.equals("tunnel")?"●  بررسی اینترنت":s.equals("starting")?"◉  در حال اتصال…":s.equals("stopping")?"◉  در حال قطع…":s.equals("error")?"!  خطای اتصال":"○  قطع اتصال");
   signal.setTextColor(up?CONNECTED:live?0xff83b8ff:s.equals("error")?0xffff6d87:MUTED);
   if(orb!=null){orb.state(s);orb.setContentDescription(up?"متصل؛ برای قطع اتصال لمس کنید":live?"در حال اتصال؛ برای لغو لمس کنید":"برای اتصال لمس کنید");}
-  if(!s.equals(oldState)){if(motion()){signal.setScaleX(.88f);signal.setScaleY(.88f);signal.setAlpha(.4f);signal.animate().scaleX(1).scaleY(1).alpha(1).setDuration(420).setInterpolator(new android.view.animation.OvershootInterpolator(.9f)).start();}
+  if(!s.equals(oldState)){if(connectionCard!=null)connectionCard.setBackground(gradient(up?0xff113c3a:0xff152d50,0xff071120,26,up?CONNECTED:live?BLUE:BORDER));if(motion()){signal.setScaleX(.88f);signal.setScaleY(.88f);signal.setAlpha(.4f);signal.animate().scaleX(1).scaleY(1).alpha(1).setDuration(420).setInterpolator(new android.view.animation.OvershootInterpolator(.9f)).start();}
    orbLabel.setBackground(new RippleDrawable(ColorStateList.valueOf(0x336edaff),up?gradient(0xff174d47,0xff0a282d,18,CONNECTED):gradient(0xff277dff,0xff104ab9,16,0xff4b9dff),null));
    if(up&&resumed&&!oldState.isEmpty())signal.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
   }oldState=s;
-  orbLabel.setText(live?(s.equals("stopping")?"در حال قطع…":"قطع اتصال"):"اتصال به VPN");orbLabel.setTextColor(WHITE);
+  orbLabel.setText(live?(s.equals("stopping")?"در حال قطع…":up?"قطع اتصال":"لغو اتصال"):"اتصال به VPN");orbLabel.setEnabled(!s.equals("stopping"));orbLabel.setTextColor(WHITE);
   caption.setText(up?"اتصال اینترنت از مسیر VPN تأیید شد":live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای شروع، اتصال را بزنید");
   homePing.setText(up&&IranVpnService.latencyMs>=0?fa(IranVpnService.latencyMs+" ms"):"—");
   long start=IranVpnService.started,sec=Math.max(0,(SystemClock.elapsedRealtime()-start)/1000);
@@ -330,7 +340,7 @@ public final class MainActivity extends Activity {
   if(!source.isEmpty()){space(c,9);add(c,button("به‌روزرسانی",false,this::refresh));}
   space(p,16);heading(p,"تنظیمات و خدمات","");add(p,button("تنظیمات اتصال",false,this::connectionOptions));space(p,9);add(p,button("مسیریابی برنامه‌ها",false,this::appRouting));space(p,9);add(p,button("خرید اشتراک",false,()->go(5)));space(p,9);add(p,button("حریم خصوصی",false,this::privacy));
   if(!profiles.isEmpty()){space(p,9);TextView del=button("حذف اشتراک از دستگاه",false,()->{if(active()||busy||testing){toast("ابتدا اتصال را قطع کنید و منتظر پایان تست بمانید");return;}new AlertDialog.Builder(this).setTitle("اشتراک محلی حذف شود؟").setMessage("برای بازیابی، لینک اشتراک لازم است.").setNegativeButton("انصراف",null).setPositiveButton("حذف",(d,w)->{ProfileStore.clear(this);results.clear();profiles.clear();source="";selected=-1;quota=new Profiles.Quota();go(4);}).show();});del.setTextColor(0xffffb0ac);add(p,del);}
-  space(p,16);add(p,mid("IranPro One • Beta 14 • Universal\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
+  space(p,12);add(p,button("سفارش‌های من",false,this::showOrders));space(p,16);add(p,mid("IranPro One • Beta 15 • Universal\nsing-box 1.14.11  /  GPL-3.0-or-later",12,MUTED,false));
  }
  void share(String text,Uri file){
   Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text);
@@ -353,7 +363,7 @@ public final class MainActivity extends Activity {
   TextView mark=mid(chosen?"✓  انتخاب شده":"انتخاب",12,chosen?NAVY:MUTED,true);mark.setBackground(bg(chosen?color:PANEL2,14,0));mark.setPadding(0,dp(7),0,dp(7));add(c,mark);
   c.setFocusable(true);c.setSelected(chosen);c.setContentDescription((vip?"IranPro Elite":"IranPro Eco")+(chosen?"، انتخاب شده":"، انتخاب سرویس"));c.setOnClickListener(v->{press(c);elite=vip;receipt=null;render();});weighted(row,c);
  }
- JSONArray catalog=new JSONArray();JSONObject salePlan;boolean catalogBusy=false,salesBusy=false;String catalogError="",customer="";EditText customerField;
+ JSONArray catalog=new JSONArray();JSONObject salePlan;boolean catalogBusy=false,salesBusy=false;String catalogError="";
  void refreshCatalog(){
   if(catalogBusy)return;catalogBusy=true;catalogError="";if(tab==5)render();
   worker.execute(()->{try{JSONArray fresh=SalesApi.plans();ui.post(()->{if(destroyed)return;catalog=fresh;catalogBusy=false;if(tab==5)render();});}
@@ -369,7 +379,7 @@ public final class MainActivity extends Activity {
    LinearLayout c=card(p,PANEL,20);accent(c,elite?R.drawable.crown:R.drawable.leaf,item.optString("name"),elite?"IranPro Elite":"IranPro Eco",elite?GOLD:CYAN);space(c,12);
    LinearLayout details=adaptive();metric(details,"حجم",fa(item.optString("gb")+" GB"),CYAN);metric(details,"اعتبار",fa(item.optInt("days")+" روز"),WHITE);add(c,details);space(c,10);
    add(c,t(fa(String.format(Locale.US,"%,d",item.optLong("price")))+" تومان",21,WHITE,true));space(c,12);
-   add(c,button("انتخاب و ثبت سفارش",true,()->{salePlan=item;receipt=null;customer="";go(6);}));
+   add(c,button("انتخاب و ثبت سفارش",true,()->{salePlan=item;receipt=null;go(6);}));
    space(p,10);
   }
   if(found==0&&!catalogBusy&&catalogError.isEmpty())add(p,t("پلنی برای این سرویس ثبت نشده است.",14,MUTED,false));
@@ -381,49 +391,67 @@ public final class MainActivity extends Activity {
   if(!getPreferences(0).edit().putString("salesOrders",next.toString()).commit())throw new IOException("Order storage");
  }
  String shortId(String id){return id.substring(0,Math.min(id.length(),8));}
- void showOrders(){
-  JSONArray arr=savedOrders();if(arr.length()==0){toast("هنوز سفارشی ثبت نشده است.");return;}
-  String[] labels=new String[arr.length()];for(int i=0;i<labels.length;i++)labels[i]=arr.optJSONObject(i).optString("name")+" • "+shortId(arr.optJSONObject(i).optString("id"));
-  new AlertDialog.Builder(this).setTitle("سفارش‌های من").setItems(labels,(d,w)->checkOrder(arr.optJSONObject(w))).setNegativeButton("بستن",null).show();
+ void showOrders(){go(9);}
+ JSONObject findOrder(String id){JSONArray a=savedOrders();for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x!=null&&id.equals(x.optString("id")))return x;}return null;}
+ static boolean needsStatus(JSONObject x){String s=x.optString("status","unknown");return s.equals("pending")||s.equals("processing")||s.equals("unknown")||(s.equals("fulfilled")&&!x.optBoolean("imported"));}
+ static boolean canAutoImport(JSONObject x,boolean empty,boolean idle){return empty&&idle&&"fulfilled".equals(x.optString("status"))&&!x.optBoolean("imported");}
+ String statusLabel(String s){switch(s){case "fulfilled":return "اشتراک صادر شد";case "pending":return "در انتظار تأیید رسید";case "processing":return "در حال صدور اشتراک";case "rejected":return "رسید رد شد";case "failed":return "خطای صدور";case "uncertain":return "نیازمند بررسی مدیر";default:return "در انتظار دریافت وضعیت";}}
+ int statusColor(String s){return s.equals("fulfilled")?CONNECTED:s.equals("rejected")||s.equals("failed")?0xffff929f:GOLD;}
+ void ordersPage(){
+  LinearLayout p=page("سفارش‌های من");LinearLayout head=card(p,PANEL,22);accent(head,R.drawable.cart,"پیگیری خرید","تأیید مدیر به‌صورت خودکار بررسی می‌شود؛ اگر اشتراکی ندارید، پس از صدور اضافه خواهد شد.",CYAN);space(head,10);add(head,button(orderChecking?"در حال بررسی…":"به‌روزرسانی وضعیت",false,()->pollOrders(null)));space(p,12);
+  JSONArray a=savedOrders();if(a.length()==0){LinearLayout empty=card(p,PANEL,22);accent(empty,R.drawable.cart,"هنوز سفارشی ندارید","با خرید اشتراک Eco یا Elite شروع کنید.",MINT);space(empty,10);add(empty,button("خرید اشتراک",true,()->go(5)));return;}
+  for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x==null)continue;String state=x.optString("status","unknown"),code=x.optString("order_code","");if(code.isEmpty()||code.equals("null"))code=shortId(x.optString("id"));LinearLayout c=card(p,PANEL,22);accent(c,R.drawable.cart,code,x.optString("name","اشتراک ایران‌پرو"),statusColor(state));space(c,10);
+   TextView chip=mid(statusLabel(state),15,statusColor(state),true);chip.setBackground(bg(0xff081221,12,statusColor(state)));chip.setPadding(dp(6),dp(10),dp(6),dp(10));add(c,chip);space(c,10);
+   if(x.has("gb")){LinearLayout m=adaptive();metric(m,"حجم",fa(x.optString("gb")+" GB"),CYAN);metric(m,"اعتبار",fa(x.optString("days")+" روز"),WHITE);add(c,m);space(c,8);}
+   if(x.has("price"))add(c,t(fa(String.format(Locale.US,"%,d",x.optLong("price")))+" تومان",15,WHITE,true));
+   LinearLayout steps=adaptive();metric(steps,"۱. رسید",state.equals("unknown")?"در انتظار":"ثبت شد",state.equals("unknown")?MUTED:CYAN);metric(steps,"۲. تأیید",state.equals("fulfilled")||state.equals("processing")?"تأیید شد":state.equals("rejected")?"رد شد":"در انتظار",statusColor(state));metric(steps,"۳. اشتراک",x.optBoolean("imported")?"اضافه شد":state.equals("fulfilled")?"آماده":"—",x.optBoolean("imported")?CONNECTED:MUTED);space(c,10);add(c,steps);space(c,10);
+   if(state.equals("fulfilled"))add(c,button(x.optBoolean("imported")?"دریافت دوباره اشتراک":"فعال‌سازی اشتراک",true,()->pollOrders(x)));
+   else add(c,button("بررسی وضعیت سفارش",false,()->pollOrders(x)));space(p,10);
+  }
+  add(p,button("خرید اشتراک جدید",false,()->go(5)));
  }
- void checkOrder(JSONObject local){
-  if(salesBusy)return;salesBusy=true;toast("در حال پیگیری سفارش…");
-  worker.execute(()->{try{JSONObject o=SalesApi.status(local.getString("id"),local.getString("token"));ui.post(()->{if(destroyed)return;salesBusy=false;String st=o.optString("status");String label=st.equals("fulfilled")?"اشتراک صادر شد":st.equals("pending")?"در انتظار بررسی رسید":st.equals("rejected")?"رد شده":st.equals("processing")?"در حال صدور":"نیازمند بررسی پشتیبانی";
-    AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(label).setMessage(o.optString("plan_name")+"\n"+planDetails(o)+"\nشماره سفارش: "+local.optString("id")).setNegativeButton("بستن",null);
-    if(st.equals("fulfilled")&&!o.optString("subscription").isEmpty())dialog.setPositiveButton("افزودن اشتراک",(d,w)->{if(active()||busy||testing||liveInFlight){toast("ابتدا اتصال را قطع کنید");return;}importData(o.optString("subscription"),false);});
-    dialog.show();
-   });}catch(Exception e){ui.post(()->{if(destroyed)return;salesBusy=false;toast("وضعیت سفارش دریافت نشد؛ اگر ثبت ناموفق بوده از صفحه سفارش دوباره تلاش کنید.");});}});
+ void pollOrders(JSONObject manual){
+  if(destroyed||!resumed||orderChecking||salesBusy||busy)return;
+  JSONArray arr=savedOrders();ArrayList<JSONObject> eligible=new ArrayList<>();for(int i=0;i<arr.length();i++){JSONObject x=arr.optJSONObject(i);if(x!=null&&needsStatus(x)&&(!"fulfilled".equals(x.optString("status"))||!orderLinks.containsKey(x.optString("id"))||(profiles.isEmpty()&&!active())))eligible.add(x);}
+  ArrayList<JSONObject> batch=new ArrayList<>();if(manual!=null)batch.add(manual);else if(!eligible.isEmpty()){int n=Math.min(3,eligible.size());for(int i=0;i<n;i++)batch.add(eligible.get((orderCursor+i)%eligible.size()));orderCursor=(orderCursor+n)%eligible.size();}
+  if(batch.isEmpty())return;orderChecking=true;if(tab==9)render();
+  orderWorker.execute(()->{ArrayList<JSONObject> answers=new ArrayList<>();for(JSONObject x:batch){try{answers.add(SalesApi.status(x.getString("id"),x.getString("token")));}catch(Exception ignored){}}
+   ui.post(()->{if(destroyed)return;orderChecking=false;JSONObject requested=null,auto=null;String autoLink="";
+    for(JSONObject answer:answers){JSONObject x=findOrder(answer.optString("id"));if(x==null)continue;try{for(String k:new String[]{"status","order_code","tier","price","gb","days","created"})if(answer.has(k)&&!answer.isNull(k))x.put(k,answer.get(k));if(answer.has("plan_name"))x.put("name",answer.optString("plan_name"));String link=answer.optString("subscription","");if("fulfilled".equals(x.optString("status"))&&!link.isEmpty()){orderLinks.put(x.optString("id"),link);if(link.equals(source)&&!profiles.isEmpty())x.put("imported",true);if(auto==null&&canAutoImport(x,profiles.isEmpty(),!active()&&!busy&&!testing&&!liveInFlight&&resumed&&tab!=8&&tab!=6)){auto=x;autoLink=link;}}saveOrder(x);if(manual!=null&&x.optString("id").equals(manual.optString("id")))requested=x;}catch(Exception ignored){}}
+    if(tab==9)render();if(!resumed)return;if(auto!=null){importData(autoLink,false,auto,true);return;}
+    if(manual!=null){if(requested==null){toast("وضعیت دریافت نشد؛ اینترنت را بررسی کنید");return;}String link=orderLinks.get(requested.optString("id"));if(link!=null&&"fulfilled".equals(requested.optString("status"))){JSONObject selectedOrder=requested;if(active()||busy||testing||liveInFlight){toast("برای افزودن اشتراک ابتدا اتصال و تست را متوقف کنید");return;}if(profiles.isEmpty())importData(link,false,selectedOrder,false);else new AlertDialog.Builder(this).setTitle("فعال‌سازی اشتراک").setMessage("اشتراک فعلی جایگزین می‌شود؛ ابتدا لینک قبلی را نگه دارید.").setNegativeButton("انصراف",null).setPositiveButton("فعال‌سازی",(d,w)->importData(link,false,selectedOrder,false)).show();}else toast(statusLabel(requested.optString("status")));}}
+   );});
  }
  void submitOrder(){
   if(salesBusy||salePlan==null||receipt==null)return;
-  customer=customerField.getText().toString().trim();if(customer.isEmpty()||customer.length()>120){toast("نام را وارد کنید");return;}
-  final JSONObject chosen=salePlan;final Uri file=receipt;final String name=customer;final JSONObject order=new JSONObject();
+  final JSONObject chosen=salePlan;final Uri file=receipt;final JSONObject order=new JSONObject();
   try{
    // Preserve the request identifier across retries, even after an uncertain network response.
    String draftId=getPreferences(0).getString("salesDraftId",""),draftToken=getPreferences(0).getString("salesDraftToken",""),draftPlan=getPreferences(0).getString("salesDraftPlan","");
    if(!draftPlan.equals(chosen.optString("id"))||draftId.isEmpty()||draftToken.isEmpty()){draftId=UUID.randomUUID().toString();draftToken=UUID.randomUUID().toString();}
-   order.put("id",draftId);order.put("token",draftToken);order.put("name",chosen.optString("name"));saveOrder(order);
+   order.put("id",draftId);order.put("token",draftToken);order.put("name",chosen.optString("name"));order.put("tier",chosen.optString("tier"));order.put("gb",chosen.opt("gb"));order.put("days",chosen.opt("days"));order.put("price",chosen.opt("price"));order.put("status","unknown");saveOrder(order);
    if(!getPreferences(0).edit().putString("salesDraftId",draftId).putString("salesDraftToken",draftToken).putString("salesDraftPlan",chosen.optString("id")).commit())throw new IOException("Draft storage");
   }catch(Exception e){toast("ذخیره شماره سفارش ممکن نشد");return;}
   salesBusy=true;render();
   worker.execute(()->{try{
    String mime=getContentResolver().getType(file);if(mime==null)mime="application/octet-stream";
    InputStream input=getContentResolver().openInputStream(file);if(input==null)throw new IOException("File");
-   byte[] data=SalesApi.read(input,SalesApi.MAX_RECEIPT);SalesApi.submit(order.getString("id"),order.getString("token"),chosen,name,data,mime);
+   byte[] data=SalesApi.read(input,SalesApi.MAX_RECEIPT);JSONObject response=SalesApi.submit(order.getString("id"),order.getString("token"),chosen,data,mime);
    getPreferences(0).edit().remove("salesDraftId").remove("salesDraftToken").remove("salesDraftPlan").commit();
-   ui.post(()->{if(destroyed)return;salesBusy=false;receipt=null;go(5);toast("سفارش ثبت شد؛ منتظر تأیید مدیر باشید.");});
+   ui.post(()->{if(destroyed)return;salesBusy=false;receipt=null;try{order.put("status","pending");if(!response.isNull("order_code"))order.put("order_code",response.optString("order_code"));saveOrder(order);}catch(Exception ignored){}go(9);toast("سفارش ثبت شد؛ منتظر تأیید مدیر باشید.");});
   }catch(Exception e){ui.post(()->{if(destroyed)return;salesBusy=false;if(tab==6)render();new AlertDialog.Builder(this).setTitle("ارسال رسید ناموفق").setMessage(e instanceof java.net.SocketTimeoutException?"زمان ارتباط تمام شد؛ اینترنت را بررسی کنید.":e.getMessage()==null?"ارتباط با سرور برقرار نشد.":e.getMessage()).setPositiveButton("باشه",null).show();});}});
  }
  void checkout(){
   LinearLayout p=page("سفارش و پرداخت");if(salePlan==null){add(p,button("انتخاب پلن",true,()->go(5)));return;}
   LinearLayout bill=card(p,PANEL,19);accent(bill,R.drawable.cart,"۱. خلاصه سفارش",salePlan.optString("name"),CYAN);space(bill,7);add(bill,t(planDetails(salePlan),15,WHITE,true));space(bill,12);
   add(bill,t("پرداخت آنلاین فعال نیست. شماره کارت و مبلغ را از فروشنده رسمی دریافت کنید و پس از پرداخت رسید را ثبت کنید.",14,MUTED,false));space(bill,10);add(bill,button("کانال رسمی ایران‌پرو",false,this::openChannel));
-  space(p,12);LinearLayout c=card(p,PANEL,19);accent(c,R.drawable.shieldline,"۲. ثبت رسید","پس از واریز مبلغ",CYAN);space(c,12);customerField=new EditText(this);customerField.setSingleLine(true);customerField.setHint("نام مشتری");customerField.setTextColor(WHITE);customerField.setHintTextColor(MUTED);customerField.setText(customer);customerField.setContentDescription("نام مشتری");field(customerField);add(c,customerField);space(c,9);
+  space(p,12);LinearLayout c=card(p,PANEL,19);accent(c,R.drawable.shieldline,"۲. ثبت رسید","پس از واریز مبلغ",CYAN);space(c,12);add(c,t("کد اشتراک به‌صورت خودکار بعد از ثبت رسید تعیین می‌شود. نیازی به وارد کردن نام نیست.",14,CONNECTED,true));space(c,9);
   add(c,t("تصویر یا PDF تا ۸ مگابایت؛ تصاویر خودکار فشرده و رسید در بخش‌های کوچک ارسال می‌شود.",13,MUTED,false));space(c,10);
-  add(c,button(receipt==null?"انتخاب رسید":"تغییر رسید",false,()->{customer=customerField.getText().toString();Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","application/pdf"});try{startActivityForResult(pick,70);}catch(Exception e){toast("انتخاب فایل ممکن نیست");}}));
+  add(c,button(receipt==null?"انتخاب رسید":"تغییر رسید",false,()->{Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","application/pdf"});try{startActivityForResult(pick,70);}catch(Exception e){toast("انتخاب فایل ممکن نیست");}}));
   if(receipt!=null){space(c,10);add(c,t("✓ فایل رسید انتخاب شد",14,CONNECTED,true));}
   space(c,10);TextView send=button(salesBusy?"در حال ارسال…":"۳. ثبت سفارش و ارسال رسید",true,this::submitOrder);send.setEnabled(receipt!=null&&!salesBusy);send.setAlpha(send.isEnabled()?1f:.55f);add(c,send);
   space(c,10);add(c,button("پیگیری سفارش‌های من",false,this::showOrders));
  }
 }
+
 

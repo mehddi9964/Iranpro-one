@@ -148,7 +148,7 @@ class PanelTest(unittest.TestCase):
   self.assertNotIn('panel_id',catalog[0])
   oid,token=str(uuid.uuid4()),str(uuid.uuid4())
   def send(price=125000):
-   return c.post('/api/v1/orders',data={'id':oid,'token':token,'plan_id':str(plan),'price':str(price),'customer':'customer','receipt':(io.BytesIO(b'%PDF-test'),'receipt.pdf')})
+   return c.post('/api/v1/orders',data={'id':oid,'token':token,'plan_id':str(plan),'price':str(price),'receipt':(io.BytesIO(b'%PDF-test'),'receipt.pdf')})
   self.assertEqual(send(1).status_code,400);self.assertEqual(send().status_code,201);self.assertEqual(send().status_code,201)
   self.assertEqual(len(self.store.order_list()),1);self.assertEqual(len(self.store.list('receipts')),1)
   self.assertEqual(c.get('/api/v1/orders/'+oid).status_code,404)
@@ -159,19 +159,28 @@ class PanelTest(unittest.TestCase):
    def __init__(self,p):pass
    def create(self,*a):return {'subscription':'https://example.com/sub/test'}
   self.assertEqual(self.store.order_decide(oid,'approve',None,'test',Fake),'fulfilled')
-  out=c.get('/api/v1/orders/'+oid,headers=headers).get_json();self.assertEqual(out['subscription'],'https://example.com/sub/test')
+  out=c.get('/api/v1/orders/'+oid,headers=headers).get_json();self.assertEqual(out['subscription'],'https://example.com/sub/test');self.assertEqual(out['order_code'],'Eco-1')
   with self.assertRaises(ValueError):self.store.order_decide(oid,'approve',None,'test',Fake)
   self.assertEqual(len(self.store.list('configs')),1)
   self.assertEqual(c.get('/?page=orders').status_code,302)
   with c.session_transaction() as s:s.update(admin=True,csrf='test')
   self.assertIn(b'Eco live',c.get('/?page=orders').data)
+ def test_independent_order_codes(self):
+  eco=self.store.add_plan('Eco order','Eco',1000,10,30,self.eco)
+  elite=self.store.add_plan('Elite order','Elite',1000,10,30,self.elite)
+  def make(plan):
+   oid,token=str(uuid.uuid4()),str(uuid.uuid4())
+   self.store.order_create(oid,token,plan,1000,'',b'%PDF-test','application/pdf')
+   self.store.order_create(oid,token,plan,1000,'ignored',b'%PDF-test','application/pdf')
+   return self.store.order_status(oid,token)['order_code']
+  self.assertEqual([make(eco),make(elite),make(eco),make(elite)],['Eco-1','Elite-1','Eco-2','Elite-2'])
  def test_chunk_receipt_upload(self):
   import base64,hashlib
   plan=self.store.add_plan('Chunk plan','Eco',1000,10,30,self.eco)
   app=create_app(self.store,generate_password_hash('safe-test-password'),'test-secret');app.testing=True;c=app.test_client()
   oid,token=str(uuid.uuid4()),str(uuid.uuid4());raw=b'%PDF-'+b'x'*70000;chunks=[raw[:65536],raw[65536:]]
   def send(i,secret=token):
-   return c.post('/api/v1/orders/upload',json=dict(id=oid,token=secret,index=i,count=2,data=base64.b64encode(chunks[i]).decode(),sha256=hashlib.sha256(raw).hexdigest(),plan_id=plan,price=1000,customer='test',mime='application/pdf'))
+   return c.post('/api/v1/orders/upload',json=dict(id=oid,token=secret,index=i,count=2,data=base64.b64encode(chunks[i]).decode(),sha256=hashlib.sha256(raw).hexdigest(),plan_id=plan,price=1000,mime='application/pdf'))
   self.assertEqual(send(0).get_json()['status'],'receiving')
   self.assertEqual(send(0,str(uuid.uuid4())).status_code,400)
   self.assertEqual(send(0).status_code,200)
@@ -247,4 +256,5 @@ class PanelTest(unittest.TestCase):
   b.send.assert_called_once()
 
 if __name__=='__main__':unittest.main()
+
 

@@ -28,17 +28,21 @@ final class ConnectionOrb extends View {
  @Override protected void onDraw(Canvas c){
   super.onDraw(c);float size=Math.min(getWidth(),getHeight())*.5f;if(size<=1)return;
   boolean animate=ValueAnimator.areAnimatorsEnabled();long now=SystemClock.uptimeMillis();float t=animate?(now%24000)/24000f:0;
-  boolean up=verified(state),waiting="starting".equals(state)||"tunnel".equals(state)||"stopping".equals(state);
+  boolean welcome="welcome".equals(state),up=verified(state),waiting="starting".equals(state)||"tunnel".equals(state)||"stopping".equals(state);
   int accent=color(state);float elapsed=animate?Math.min(1,(now-changed)/450f):1f;
   c.save();c.translate(getWidth()/2f,getHeight()/2f);c.scale(size/145f,size/145f);
   // Wide diffuse light and faint instrument grid, no fake traffic measurements.
-  fill(0xff000000);p.setShader(new RadialGradient(0,0,142,new int[]{alpha(accent,up?62:waiting?38:14),0x07142960,0x00000000},new float[]{0,.48f,1},Shader.TileMode.CLAMP));c.drawCircle(0,0,142,p);p.setShader(null);
+  fill(0xff000000);p.setShader(new RadialGradient(0,0,142,new int[]{alpha(accent,up?105:waiting?72:welcome?55:14),0x07142960,0x00000000},new float[]{0,.48f,1},Shader.TileMode.CLAMP));c.drawCircle(0,0,142,p);p.setShader(null);
   ring(c,126,0x26366caa,1);ring(c,113,0x1d7ec5ff,1);ring(c,94,0x284488c4,1);
   // Three traveling wavefronts; very restrained motion when disconnected.
-  if(up||waiting){for(int i=0;i<3;i++){float phase=(t*(waiting?7:4)+i/3f)%1;ring(c,76+phase*60,alpha(accent,(int)((1-phase)*(up?110:74))),1.8f);}}
+  if(up||waiting||welcome){for(int i=0;i<3;i++){float phase=(t*(waiting?7:4)+i/3f)%1;ring(c,76+phase*60,alpha(accent,(int)((1-phase)*(up?110:74))),1.8f);}}
   for(int i=0;i<60;i++){double angle=i*Math.PI/30;float inner=i%5==0?118:122;stroke(alpha(accent,i%5==0?110:38),i%5==0?1.5f:.65f);c.drawLine((float)Math.cos(angle)*inner,(float)Math.sin(angle)*inner,(float)Math.cos(angle)*128,(float)Math.sin(angle)*128,p);}
-  float sweep=(waiting?1440:up?720:360)*t;
-  arc(c,112,sweep-95,up?98:waiting?130:34,alpha(accent,up?255:145),3);
+  float sweep=(waiting?2880:up?1440:720)*t;
+  // A short expanding confirmation wave after the verified connection changes state.
+  if(up&&animate&&now-changed<1200){float f=(now-changed)/1200f;ring(c,78+65*f,alpha(accent,(int)(220*(1-f))),5*(1-f)+1);ring(c,78+52*f,alpha(accent,(int)(100*(1-f))),2);}
+  if(up||waiting||welcome){arc(c,135,sweep-110,100,alpha(accent,45),8);arc(c,135,sweep-110,100,alpha(accent,180),2.6f);}
+
+  arc(c,112,sweep-95,up?148:waiting?165:welcome?80:34,alpha(accent,up?255:180),up?4:3);
   arc(c,112,sweep+95,34,alpha(accent,110),1.6f);arc(c,97,-sweep-30,up?80:38,alpha(accent,143),2.1f);
   // Orbit paths and luminous particles, decoratively animated only.
   c.save();c.rotate(-24);rect.set(-132,-49,132,49);stroke(alpha(accent,45),1.2f);c.drawOval(rect,p);for(int i=0;i<3;i++){double angle=2*Math.PI*(t*(up?4:waiting?5:1)+i/3f);float x=132*(float)Math.cos(angle),y=49*(float)Math.sin(angle);fill(alpha(accent,42));c.drawCircle(x,y,7,p);fill(alpha(accent,up?255:155));c.drawCircle(x,y,2.7f,p);}c.restore();
@@ -60,7 +64,8 @@ final class ConnectionOrb extends View {
   else if(state.equals("error")){c.drawLine(0,-20,0,8,p);fill(0xffffa7b6);c.drawCircle(0,19,3.8f,p);}
   else{rect.set(-24,-24,24,24);c.drawArc(rect,-49,278,false,p);c.drawLine(0,-30,0,-1,p);}
   c.restore();
-  if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(up||waiting?33:70);
+  if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(up||waiting?25:welcome?40:85);
  }
 }
+
 

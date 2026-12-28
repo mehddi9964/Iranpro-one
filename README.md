@@ -1,3 +1,6 @@
+## Beta 15
+Compact welcome layout, dedicated subscription import page, enhanced connection state animations and persistent order timeline. Panel 3.2.4 assigns independent Eco-N and Elite-N codes after valid receipt submission; no customer name is required. Authenticated order status is checked every 25 seconds while open, with up to 3 pending requests per cycle; issued subscriptions import automatically when the app has no existing profile and is idle. Existing subscriptions are never silently overwritten. A user can explicitly activate another order from order history after disconnecting. No changes to VPN core.
+
 ## Beta 14 — accessible visual refresh
 All eight screens use the IranPro midnight-blue theme, responsive cards, readable metrics, accessible touch targets and clear purchase/receipt steps. Verified VPN connection has a distinct soft mint accent and shield animation; pending and error states remain distinct. The connection core, panel API and low-data 20-second live ping budget remain unchanged.
 
@@ -66,4 +69,5 @@ requires exporting subscription links before uninstalling the previous build. Ne
 
 ## Beta 11 — electric blue
 Original Android Canvas animated shield: orbital lights, pulse waves, progress arc, distinct verified lock and explicit connection text; reduced motion follows system settings. Midnight blue / electric blue branding across the native screens. Home shows VPN verification RTT and duration. Live per-node HTTPS response-time probes run only on the visible configurations page while VPN is active, with a process-wide one-at-a-time gate and at most one start every 20 seconds (3/min). Visible rows are prioritized, other profiles are rotated gradually. No automatic download/upload speed tests. Disable live probes in the configurations page. No changes to the underlying sing-box configuration or proxy protocol implementation.
+
 

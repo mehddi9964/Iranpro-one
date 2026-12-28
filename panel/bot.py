@@ -37,7 +37,7 @@ class Bot:
         data,mime=self.store.receipt_file(row['receipt_id'])
         oid=row['id']
         keyboard={'inline_keyboard':[[{'text':'✅ تأیید رسید','callback_data':'order:approve:'+oid},{'text':'❌ عدم تأیید رسید','callback_data':'order:reject:'+oid}]]} if row.get('status','pending')=='pending' else {'inline_keyboard':[]}
-        caption=f"🧾 IranPro One | رسید سفارش\n━━━━━━━━━━━━━━\n👤 نام مشتری: {row['customer']}\n📦 پلن: {row['plan_name']} ({row['tier']})\n💾 حجم: {row['gb']} GB | مدت: {row['days']} روز\n💳 مبلغ: {row['price']:,} تومان\n{STATUS.get(row.get('status','pending'),row.get('status','pending'))}\n🔖 سفارش: {oid}"
+        caption=f"🧾 IranPro One | رسید سفارش\n━━━━━━━━━━━━━━\n🔢 کد اشتراک: {row['customer']}\n📦 پلن: {row['plan_name']} ({row['tier']})\n💾 حجم: {row['gb']} GB | مدت: {row['days']} روز\n💳 مبلغ: {row['price']:,} تومان\n{STATUS.get(row.get('status','pending'),row.get('status','pending'))}\n🔖 سفارش: {oid}"
         payload={'chat_id':str(admin),'caption':caption[:1000],'reply_markup':json.dumps(keyboard,ensure_ascii=False),'protect_content':'true'}
         ext={'image/jpeg':'jpg','image/png':'png','application/pdf':'pdf'}[mime]
         def upload(method,field):
@@ -254,4 +254,5 @@ class Bot:
                     LOG.warning('Telegram polling failed; check connectivity, token or active webhook')
                     self.poll_error_at=now
                 time.sleep(5)
+
 
