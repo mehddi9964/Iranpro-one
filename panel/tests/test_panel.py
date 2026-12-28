@@ -14,7 +14,7 @@ class Session:
  def request(self,*a,**k):self.calls.append((a,k));return next(self.responses)
 class PanelTest(unittest.TestCase):
  def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory();self.store=Store(self.tmp.name+'/test.db',Fernet.generate_key())
+  self.tmp=tempfile.TemporaryDirectory();self.key=Fernet.generate_key();self.store=Store(self.tmp.name+'/test.db',self.key)
   self.eco=self.store.add_panel('Eco panel','Eco','https://panel.example/admin','secret-eco','https://sub.example/{uuid}')
   self.elite=self.store.add_panel('Elite panel','Elite','https://panel.example/admin',json.dumps({'username':'fake','password':'secret-elite'}),'https://sub.example/sub/{sub_id}')
  def tearDown(self):self.tmp.cleanup()
@@ -188,6 +188,44 @@ class PanelTest(unittest.TestCase):
   self.assertEqual(send(1).status_code,201)
   self.assertEqual(len(self.store.order_list()),1)
   self.assertEqual(self.store.receipt_file(self.store.order_list()[0]['receipt_id'])[0],raw)
+ def test_upload_consistency_and_malformed_requests(self):
+  import base64,hashlib
+  from concurrent.futures import ThreadPoolExecutor
+  plan=self.store.add_plan('A','Eco',1000,10,30,self.eco);other=self.store.add_plan('B','Eco',1000,20,30,self.eco)
+  oid,token=str(uuid.uuid4()),str(uuid.uuid4());raw=b'%PDF-testing';parts=[raw[:6],raw[6:]];digest=hashlib.sha256(raw).hexdigest()
+  app=create_app(self.store,generate_password_hash('safe-test-password'),'test-secret');app.testing=True;c=app.test_client()
+  payload=dict(id=oid,token=token,index=0,count=2,data=base64.b64encode(parts[0]).decode(),sha256=digest,plan_id=plan,price=1000,mime='application/pdf')
+  for bad in (dict(id=None),dict(token=[]),dict(count=True),dict(index=1.5),dict(plan_id=10**100),dict(mime=[])):
+   self.assertEqual(c.post('/api/v1/orders/upload',json=dict(payload,**bad)).status_code,400,bad)
+  self.assertEqual(c.post('/api/v1/orders/upload',json=payload).status_code,200)
+  finish=dict(payload,index=1,data=base64.b64encode(parts[1]).decode())
+  self.assertEqual(c.post('/api/v1/orders/upload',json=dict(finish,plan_id=other)).status_code,400)
+  def send():
+   with app.test_client() as client:return client.post('/api/v1/orders/upload',json=finish).status_code
+  with ThreadPoolExecutor(max_workers=4) as pool:
+   self.assertEqual(list(pool.map(lambda _:send(),range(4))),[201]*4)
+  self.assertEqual(len(self.store.order_list()),1);self.assertEqual(len(self.store.list('receipts')),1)
+  self.assertEqual(self.store.order_status(oid,token)['order_code'],'Eco-1')
+  with self.store.db() as d:self.assertEqual(d.execute('SELECT count(*) FROM receipt_uploads').fetchone()[0],0)
+ def test_restart_recovery_and_revocation(self):
+  plan=self.store.add_plan('A','Eco',1000,10,30,self.eco)
+  a,b=[str(uuid.uuid4()) for _ in range(2)];ta,tb=[str(uuid.uuid4()) for _ in range(2)]
+  for oid,tok in ((a,ta),(b,tb)):self.store.order_create(oid,tok,plan,1000,'',b'%PDF-test','application/pdf')
+  class Fake:
+   def __init__(self,p):pass
+   def create(self,*args):return {'subscription':'https://example.com/sub/test'}
+   def delete_user(self,*args):pass
+  self.assertEqual(self.store.order_decide(a,'approve',None,'test',Fake),'fulfilled')
+  # A crash after remote creation but before the order record update.
+  with self.store.db() as d:
+   d.execute("UPDATE app_orders SET status='processing',config_id=NULL WHERE id IN (?,?)",(a,b))
+  reopened=Store(self.store.path,self.key)
+  self.assertEqual(reopened.order_status(a,ta)['status'],'fulfilled')
+  self.assertEqual(reopened.order_status(b,tb)['status'],'uncertain')
+  cfg=reopened.list('configs')[0]
+  self.assertEqual(reopened.manage(self.eco,cfg['remote_ref'],None,'delete',0,0,str(uuid.uuid4()),'test',Fake)[0],'done')
+  cancelled=reopened.order_status(a,ta);self.assertEqual(cancelled['status'],'revoked');self.assertNotIn('subscription',cancelled)
+  with self.assertRaises(ValueError):reopened.link(cfg['id'])
  def test_telegram_receipt_buttons(self):
   from bot import Bot
   plan=self.store.add_plan('Eco live','Eco',1000,10,30,self.eco)

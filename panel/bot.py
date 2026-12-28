@@ -5,7 +5,7 @@ from connections import PanelError
 LOG=logging.getLogger('iranpro.bot')
 ICONS={'داشبورد':'🏠','پنل‌ها':'🖥','پلن‌ها':'📦','ساخت اشتراک':'➕','کانفیگ دستی':'🔗','رسیدها':'🧾','ثبت رسید':'📎','سفارش‌های اپ':'🛒','کاربران پنل':'👥','گزارش عملیات':'📊','راهنما':'❔','لغو':'↩️','بازگشت':'↩️','تست پنل':'🔌','حذف پنل':'🗑','پلن جدید':'➕','ویرایش پلن':'✏️','حذف پلن':'🗑','فهرست کاربران':'👥','مصرف کاربر':'📈','تمدید و افزایش حجم':'⏳','حذف کاربر':'🗑','تأیید سفارش اپ':'✅','رد سفارش اپ':'❌','مشاهده رسید سفارش':'🧾','تأیید رسید':'✅','رد رسید':'❌','مشاهده رسید':'🔍'}
 MENU=[['داشبورد'],['سفارش‌های اپ','رسیدها'],['پنل‌ها','پلن‌ها'],['ساخت اشتراک','کانفیگ دستی'],['کاربران پنل','گزارش عملیات'],['راهنما']]
-STATUS={'pending':'🟡 در انتظار بررسی','processing':'🔄 در حال صدور','fulfilled':'🟢 صادر شد','rejected':'🔴 رد شد','failed':'⚠️ صدور ناموفق','uncertain':'⚠️ نیازمند بررسی','approved':'✅ تأیید شده','created':'🟢 ساخته شد'}
+STATUS={'pending':'🟡 در انتظار بررسی','processing':'🔄 در حال صدور','fulfilled':'🟢 صادر شد','rejected':'🔴 رد شد','failed':'⚠️ صدور ناموفق','uncertain':'⚠️ نیازمند بررسی','approved':'✅ تأیید شده','created':'🟢 ساخته شد','revoked':'⛔ اشتراک حذف شده'}
 def menu_labels(keyboard):
     return [[{'text':(ICONS.get(k,'')+' '+k).strip()} for k in row] for row in keyboard]
 def normalize(text):
@@ -54,15 +54,16 @@ class Bot:
         now=time.monotonic()
         self.notice_retry={k:v for k,v in self.notice_retry.items() if v>now}
         for admin in self.admins:
-            sent=0
+            sent=0;attempts=0
             for row in self.store.pending_notifications(admin):
                 key=(admin,row['id'])
                 if key in self.notice_retry:continue
+                attempts+=1
                 try:self.send_order_receipt(admin,row);sent+=1
                 except Exception:
                     self.notice_retry[key]=time.monotonic()+120
                     LOG.warning('Receipt notification failed; will retry (admin=%s order=%s)',admin,row['id'])
-                if sent>=3:break
+                if sent>=3 or attempts>=5:break
             for row in self.store.terminal_notifications(admin):
                 self.clear_message(row['order_id'],admin,row['message_id'])
     def clear_message(self,oid,admin,message_id):
@@ -191,6 +192,8 @@ class Bot:
                 if status=='created':msg+='\n'+self.store.link(i)
                 elif status=='uncertain':msg+='\nقبل از تکرار در پنل بررسی کنید.'
             elif action=='order.approve':
+                if len(parts) not in (1,2):
+                    self.state[chat]=action;self.send(chat,'شناسه سفارش | inbound (فقط Elite) را وارد کنید.',[['لغو']]);return
                 oid,*rest=parts;self.decide_order(chat,oid,'approve',rest[0] if rest else None,actor);return
             elif action=='order.reject':self.decide_order(chat,text,'reject',None,actor);return
             elif action=='config.manual':
@@ -233,6 +236,10 @@ class Bot:
         else:self.send(chat,'از دکمه‌های مدیریت استفاده کنید.')
     def run(self):
         offset=int(self.store.get_meta('telegram_offset','0'))
+        try:
+            webhook=self.api('getWebhookInfo') or {}
+            if webhook.get('url'):LOG.warning('An active Telegram webhook conflicts with polling; disable it only if this bot is dedicated to IranPro.')
+        except Exception:LOG.warning('Telegram bot startup connectivity check failed; polling will retry')
         # Separate HTTP session: slow receipt transfers must not block button callbacks.
         notifier=Bot(self.store,self.token,self.admins)
         threading.Thread(target=notifier.notify_loop,daemon=True,name='receipt-notifier').start()

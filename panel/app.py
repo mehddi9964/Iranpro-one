@@ -18,6 +18,10 @@ def create_app(store, password_hash, secret, secure=False):
         if request.endpoint in ('api_plans','api_order_create','api_order_status','api_order_upload'):return
         if request.endpoint not in ('login','static','health') and not session.get('admin'):return redirect(url_for('login'))
         if request.method=='POST':csrf()
+    @app.errorhandler(413)
+    def too_large(e):
+        if request.path.startswith('/api/v1/'):return jsonify(error='receipt_too_large'),413
+        return 'File too large',413
     @app.after_request
     def headers(r):
         r.headers['Cache-Control']='no-store'
@@ -27,7 +31,7 @@ def create_app(store, password_hash, secret, secure=False):
         r.headers['Content-Security-Policy']="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:"
         return r
     @app.get('/healthz')
-    def health():return 'iranpro-panel-v3.2.4'
+    def health():return 'iranpro-panel-v3.2.5'
     @app.route('/login',methods=['GET','POST'])
     def login():
         session.setdefault('csrf',secrets.token_urlsafe(32))
@@ -51,6 +55,7 @@ def create_app(store, password_hash, secret, secure=False):
         if page not in ('overview','panels','plans','receipts','configs','audit','orders',*PANEL_PAGES):page='overview'
         data={t:store.list(t) for t in ('panels','plans','receipts','configs','audit')}
         data['orders']=store.order_list() if page=='orders' else []
+        stats=store.bot_stats() if page=='overview' else {}
         edit=None
         if request.args.get('edit'):
             if page=='panels':
@@ -63,7 +68,7 @@ def create_app(store, password_hash, secret, secure=False):
                 edit=next((x for x in data['plans'] if str(x['id'])==request.args['edit']),None)
         if page in PANEL_PAGES:
             data['panels']=[x for x in data['panels'] if x['tier']==PANEL_PAGES[page]]
-        return render_template('dashboard.html',page=page,data=data,edit=edit,op_id=str(uuid.uuid4()))
+        return render_template('dashboard.html',page=page,data=data,stats=stats,edit=edit,op_id=str(uuid.uuid4()))
     @app.post('/action')
     def action():
         f=request.form;op=f.get('op');page=f.get('page','overview')
@@ -123,7 +128,7 @@ def create_app(store, password_hash, secret, secure=False):
             raw=base64.b64decode(f['data'],validate=True)
             out=store.receive_part(f['id'],f['token'],f['index'],f['count'],raw,f['plan_id'],f['price'],f.get('customer',''),f['mime'],f['sha256'])
             return jsonify(out),201 if out['status']=='submitted' else 200
-        except (ValueError,TypeError,KeyError,binascii.Error):return jsonify(error='receipt_or_plan_invalid'),400
+        except (ValueError,TypeError,KeyError,binascii.Error,OverflowError,AttributeError):return jsonify(error='receipt_or_plan_invalid'),400
     @app.get('/api/v1/orders/<oid>')
     def api_order_status(oid):
         try:return jsonify(store.order_status(oid,request.headers.get('Authorization','').removeprefix('Bearer ')))

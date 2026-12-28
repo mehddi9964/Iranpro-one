@@ -32,6 +32,17 @@ class Store:
                 try:ref=email_for(r['name'],r['client_id']) if r['tier']=='Elite' else str(uuid.UUID(r['client_id']))
                 except (ValueError,TypeError):continue
                 d.execute('UPDATE configs SET remote_ref=? WHERE id=?',(ref,r['id']))
+            ucols={r[1] for r in d.execute('PRAGMA table_info(receipt_uploads)')}
+            for col,kind in [('plan_id','INTEGER'),('price','INTEGER'),('mime','TEXT')]:
+                if col not in ucols:d.execute('ALTER TABLE receipt_uploads ADD COLUMN '+col+' '+kind)
+            # Never repeat a possibly completed remote mutation on a service restart.
+            d.execute("UPDATE configs SET status='uncertain' WHERE status='creating'")
+            d.execute("UPDATE remote_ops SET status='uncertain' WHERE status='running'")
+            d.execute("""UPDATE app_orders SET
+                config_id=(SELECT id FROM configs WHERE op_id=app_orders.id),
+                status=COALESCE((SELECT CASE status WHEN 'created' THEN 'fulfilled' WHEN 'failed' THEN 'failed' ELSE 'uncertain' END FROM configs WHERE op_id=app_orders.id),'uncertain')
+                WHERE status='processing'""")
+            d.execute("UPDATE app_orders SET status='revoked' WHERE status='fulfilled' AND config_id IN (SELECT id FROM configs WHERE status='deleted')")
         os.chmod(path,0o600)
     @contextmanager
     def db(self):
@@ -44,7 +55,7 @@ class Store:
     def audit(self,d,actor,action,detail):d.execute('INSERT INTO audit(actor,action,detail) VALUES(?,?,?)',(actor,action,str(detail)))
     def list(self,table):
         if table not in ('panels','plans','receipts','configs','audit'):raise ValueError('نام جدول نامعتبر است.')
-        cols={'panels':'id,name,tier','plans':'*','receipts':'id,reference,status,mime,created','configs':'id,name,tier,panel_id,gb,days,client_id,status,created,remote_ref,remote_inbound','audit':'*'}[table]
+        cols={'panels':'id,name,tier','plans':'*','receipts':'id,reference,status,mime,created,EXISTS(SELECT 1 FROM app_orders WHERE receipt_id=receipts.id) AS is_app_order','configs':'id,name,tier,panel_id,gb,days,client_id,status,created,remote_ref,remote_inbound','audit':'*'}[table]
         with self.db() as d:return [dict(r) for r in d.execute('SELECT '+cols+' FROM '+table+' ORDER BY id DESC LIMIT 200')]
     def panel(self,i):
         with self.db() as d:r=d.execute('SELECT * FROM panels WHERE id=?',(int(i),)).fetchone()
@@ -131,7 +142,7 @@ class Store:
             d.execute('UPDATE configs SET status=?,link=?,remote_ref=?,remote_inbound=? WHERE id=?',(status,link,ref,int(inbound) if panel['tier']=='Elite' else None,i));self.audit(d,actor,'config.'+status,i)
         return i,status
     def link(self,id):
-        with self.db() as d:r=d.execute('SELECT link FROM configs WHERE id=?',(int(id),)).fetchone()
+        with self.db() as d:r=d.execute("SELECT link FROM configs WHERE id=? AND status IN ('created','manual')",(int(id),)).fetchone()
         if not r or not r['link']:raise ValueError('لینک موجود نیست.')
         return self.dec(r['link'])
     def test(self,id,adapter=Adapter):return adapter(self.panel(id)).test()
@@ -160,12 +171,14 @@ class Store:
             if kind=='delete' and status=='done':
                 if inbound:d.execute("UPDATE configs SET status='deleted' WHERE panel_id=? AND remote_ref=? AND (remote_inbound=? OR remote_inbound IS NULL)",(int(panel_id),ref,int(inbound)))
                 else:d.execute("UPDATE configs SET status='deleted' WHERE panel_id=? AND remote_ref=?",(int(panel_id),ref))
+                d.execute("UPDATE app_orders SET status='revoked' WHERE status='fulfilled' AND config_id IN (SELECT id FROM configs WHERE status='deleted')")
         return status,message
     def catalog(self):
         with self.db() as d:return [dict(r) for r in d.execute("SELECT id,name,tier,price,gb,days FROM plans ORDER BY tier,price,id LIMIT 500")]
     def receive_part(self,oid,token,index,count,raw,plan_id,price,name,mime,file_hash):
-        oid=str(uuid.UUID(oid));token=str(uuid.UUID(token));index=int(index);count=int(count)
+        oid,token=order_identity(oid,token);index=integer(index);count=integer(count);plan_id=integer(plan_id);price=integer(price)
         if not isinstance(file_hash,str) or len(file_hash)!=64 or any(c not in "0123456789abcdef" for c in file_hash):raise ValueError("Invalid file digest")
+        if not isinstance(mime,str) or mime not in ('image/jpeg','image/png','application/pdf'):raise ValueError('نوع فایل نامعتبر است.')
         if not (1<=count<=128 and 0<=index<count and 0<len(raw)<=64*1024):raise ValueError('اندازه یا شماره بخش فایل نامعتبر است.')
         digest=hashlib.sha256(token.encode()).hexdigest()
         with self.db() as d:
@@ -174,70 +187,74 @@ class Store:
             if done:
                 if not secrets.compare_digest(done['token_hash'],digest):raise ValueError('سفارش نامعتبر است.')
                 return {'id':oid,'status':'submitted','order_code':done['order_code']}
-            p=d.execute('SELECT price FROM plans WHERE id=?',(int(plan_id),)).fetchone()
-            if not p or int(price)!=p['price']:raise ValueError('پلن یا قیمت تغییر کرده است.')
+            p=d.execute('SELECT price FROM plans WHERE id=?',(plan_id,)).fetchone()
+            if not p or price!=p['price']:raise ValueError('پلن یا قیمت تغییر کرده است.')
             d.execute("DELETE FROM receipt_uploads WHERE created<datetime('now','-2 hours')")
             row=d.execute('SELECT * FROM receipt_uploads WHERE id=?',(oid,)).fetchone()
             if not row:
                 if d.execute('SELECT count(*) FROM receipt_uploads').fetchone()[0]>=30:raise ValueError('ظرفیت موقت ارسال پر است.')
-                d.execute('INSERT INTO receipt_uploads(id,token_hash,parts,file_hash) VALUES(?,?,?,?)',(oid,digest,count,file_hash))
-            elif not secrets.compare_digest(row['token_hash'],digest):raise ValueError('شناسه نامعتبر است.')
-            elif row['file_hash']!=file_hash or row['parts']!=count:
-                if index!=0:raise ValueError('ارسال را از ابتدا شروع کنید.')
-                d.execute('DELETE FROM receipt_parts WHERE id=?',(oid,))
-                d.execute('UPDATE receipt_uploads SET parts=?,file_hash=? WHERE id=?',(count,file_hash,oid))
+                d.execute('INSERT INTO receipt_uploads(id,token_hash,parts,file_hash,plan_id,price,mime) VALUES(?,?,?,?,?,?,?)',(oid,digest,count,file_hash,plan_id,price,mime))
+            else:
+                if not secrets.compare_digest(row['token_hash'],digest):raise ValueError('شناسه نامعتبر است.')
+                changed=(row['file_hash']!=file_hash or row['parts']!=count or (row['plan_id'] is not None and (row['plan_id'],row['price'],row['mime'])!=(plan_id,price,mime)))
+                if changed:
+                    if index!=0:raise ValueError('ارسال را از ابتدا شروع کنید.')
+                    d.execute('DELETE FROM receipt_parts WHERE id=?',(oid,))
+                d.execute("UPDATE receipt_uploads SET parts=?,file_hash=?,plan_id=?,price=?,mime=?,created=CURRENT_TIMESTAMP WHERE id=?",(count,file_hash,plan_id,price,mime,oid))
             d.execute('INSERT INTO receipt_parts(id,part,data) VALUES(?,?,?) ON CONFLICT(id,part) DO UPDATE SET data=excluded.data',(oid,index,self.enc(raw)))
             if d.execute('SELECT count(*) FROM receipt_parts WHERE id=?',(oid,)).fetchone()[0]!=count:return {'id':oid,'status':'receiving'}
             data=b''.join(self.crypto.decrypt(r['data']) for r in d.execute('SELECT data FROM receipt_parts WHERE id=? ORDER BY part',(oid,)))
-        try:
             if hashlib.sha256(data).hexdigest()!=file_hash:raise ValueError("Receipt checksum mismatch")
-            self.order_create(oid,token,plan_id,price,name,data,mime)
-        except ValueError:
-            with self.db() as d:d.execute('DELETE FROM receipt_uploads WHERE id=? AND token_hash=?',(oid,digest))
-            raise
-        with self.db() as d:d.execute('DELETE FROM receipt_uploads WHERE id=? AND token_hash=?',(oid,digest))
-        return {'id':oid,'status':'submitted','order_code':self.order_status(oid,token)['order_code']}
+            validate_receipt(data,mime)
+            self._order_create_tx(d,oid,digest,plan_id,price,data,mime)
+            d.execute('DELETE FROM receipt_uploads WHERE id=?',(oid,))
+            code=d.execute('SELECT order_code FROM app_orders WHERE id=?',(oid,)).fetchone()['order_code']
+            return {'id':oid,'status':'submitted','order_code':code}
     def order_create(self,oid,token,plan_id,price,name,data,mime):
-        oid=str(uuid.UUID(oid));token=str(uuid.UUID(token));validate_receipt(data,mime)
+        oid,token=order_identity(oid,token);plan_id=integer(plan_id);price=integer(price);validate_receipt(data,mime)
         digest=hashlib.sha256(token.encode()).hexdigest()
         with self.db() as d:
             d.execute('BEGIN IMMEDIATE')
-            old=d.execute('SELECT token_hash FROM app_orders WHERE id=?',(oid,)).fetchone()
-            if old:
-                if not secrets.compare_digest(old['token_hash'],digest):raise ValueError('سفارش نامعتبر است.')
-                return oid
-            p=d.execute('SELECT * FROM plans WHERE id=?',(int(plan_id),)).fetchone()
-            if not p or int(price)!=p['price']:raise ValueError('پلن یا قیمت تغییر کرده است؛ فهرست را تازه کنید.')
-            if d.execute("SELECT count(*) FROM app_orders WHERE created>datetime('now','-1 hour')").fetchone()[0]>=60:raise ValueError('ظرفیت ثبت سفارش موقتاً پر است.')
-            # Allocate independently per tier in the same locked transaction as the receipt.
-            key='order_counter_'+p['tier']
-            row=d.execute('SELECT value FROM meta WHERE key=?',(key,)).fetchone()
-            number=int(row['value']) if row else 0
-            if row is None:
-                for existing in d.execute('SELECT customer AS name FROM app_orders WHERE tier=? UNION SELECT name FROM configs WHERE tier=?',(p['tier'],p['tier'])):
-                    prefix=p['tier']+'-'
-                    value=existing['name']
-                    if value.startswith(prefix) and value[len(prefix):].isdigit():number=max(number,int(value[len(prefix):]))
-            while True:
-                number+=1
-                code=f"{p['tier']}-{number}"
-                if not d.execute('SELECT 1 FROM app_orders WHERE customer=? OR order_code=? UNION SELECT 1 FROM configs WHERE name=?',(code,code,code)).fetchone():break
-            d.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(number)))
-            receipt=d.execute('INSERT INTO receipts(reference,file,mime) VALUES(?,?,?)',('App '+code,self.enc(data),mime)).lastrowid
-            d.execute('INSERT INTO app_orders(id,token_hash,plan_id,plan_name,tier,price,gb,days,panel_id,customer,receipt_id,order_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(oid,digest,p['id'],p['name'],p['tier'],p['price'],p['gb'],p['days'],p['panel_id'],code,receipt,code))
-            self.audit(d,'app','order.create',oid)
+            self._order_create_tx(d,oid,digest,plan_id,price,data,mime)
         return oid
+    def _order_create_tx(self,d,oid,digest,plan_id,price,data,mime):
+        old=d.execute('SELECT token_hash FROM app_orders WHERE id=?',(oid,)).fetchone()
+        if old:
+            if not secrets.compare_digest(old['token_hash'],digest):raise ValueError('سفارش نامعتبر است.')
+            return oid
+        p=d.execute('SELECT * FROM plans WHERE id=?',(int(plan_id),)).fetchone()
+        if not p or int(price)!=p['price']:raise ValueError('پلن یا قیمت تغییر کرده است؛ فهرست را تازه کنید.')
+        if d.execute("SELECT count(*) FROM app_orders WHERE created>datetime('now','-1 hour')").fetchone()[0]>=60:raise ValueError('ظرفیت ثبت سفارش موقتاً پر است.')
+        # Allocate independently per tier in the same locked transaction as the receipt.
+        key='order_counter_'+p['tier']
+        row=d.execute('SELECT value FROM meta WHERE key=?',(key,)).fetchone()
+        number=int(row['value']) if row else 0
+        if row is None:
+            for existing in d.execute('SELECT customer AS name FROM app_orders WHERE tier=? UNION SELECT name FROM configs WHERE tier=?',(p['tier'],p['tier'])):
+                prefix=p['tier']+'-'
+                value=existing['name']
+                if value.startswith(prefix) and value[len(prefix):].isdigit():number=max(number,int(value[len(prefix):]))
+        while True:
+            number+=1
+            code=f"{p['tier']}-{number}"
+            if not d.execute('SELECT 1 FROM app_orders WHERE customer=? OR order_code=? UNION SELECT 1 FROM configs WHERE name=?',(code,code,code)).fetchone():break
+        d.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(number)))
+        receipt=d.execute('INSERT INTO receipts(reference,file,mime) VALUES(?,?,?)',('App '+code,self.enc(data),mime)).lastrowid
+        d.execute('INSERT INTO app_orders(id,token_hash,plan_id,plan_name,tier,price,gb,days,panel_id,customer,receipt_id,order_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(oid,digest,p['id'],p['name'],p['tier'],p['price'],p['gb'],p['days'],p['panel_id'],code,receipt,code))
+        self.audit(d,'app','order.create',oid)
     def order_list(self):
-        with self.db() as d:return [dict(r) for r in d.execute('SELECT id,plan_name,tier,price,gb,days,customer,receipt_id,status,config_id,created FROM app_orders ORDER BY created DESC LIMIT 200')]
+        with self.db() as d:return [dict(r) for r in d.execute("SELECT id,plan_name,tier,price,gb,days,customer,receipt_id,status,config_id,created FROM app_orders ORDER BY (status='pending') DESC,created DESC LIMIT 200")]
     def order_status(self,oid,token):
-        oid=str(uuid.UUID(oid));token=str(uuid.UUID(token));digest=hashlib.sha256(token.encode()).hexdigest()
+        oid,token=order_identity(oid,token);digest=hashlib.sha256(token.encode()).hexdigest()
         with self.db() as d:r=d.execute('SELECT * FROM app_orders WHERE id=?',(oid,)).fetchone()
         if not r or not secrets.compare_digest(r['token_hash'],digest):raise ValueError('سفارش یافت نشد.')
         result={k:r[k] for k in ('id','plan_name','tier','price','gb','days','status','created','order_code')}
-        if r['status']=='fulfilled' and r['config_id']:result['subscription']=self.link(r['config_id'])
+        if r['status']=='fulfilled' and r['config_id']:
+            try:result['subscription']=self.link(r['config_id'])
+            except ValueError:result['status']='revoked'
         return result
     def pending_notifications(self,admin_id):
-        with self.db() as d:return [dict(r) for r in d.execute("SELECT id,customer,plan_name,tier,price,gb,days,receipt_id FROM app_orders o WHERE status='pending' AND NOT EXISTS(SELECT 1 FROM order_notifications n WHERE n.order_id=o.id AND n.admin_id=?) ORDER BY created LIMIT 30",(int(admin_id),))]
+        with self.db() as d:return [dict(r) for r in d.execute("SELECT id,customer,plan_name,tier,price,gb,days,receipt_id FROM app_orders o WHERE status='pending' AND NOT EXISTS(SELECT 1 FROM order_notifications n WHERE n.order_id=o.id AND n.admin_id=?) ORDER BY created,id LIMIT 200",(int(admin_id),))]
     def mark_notification(self,oid,admin_id,message_id):
         with self.db() as d:d.execute('INSERT OR IGNORE INTO order_notifications(order_id,admin_id,message_id) VALUES(?,?,?)',(str(uuid.UUID(oid)),int(admin_id),int(message_id)))
     def order_info(self,oid):
@@ -250,7 +267,8 @@ class Store:
         with self.db() as d:
             result={k:d.execute('SELECT count(*) FROM '+k).fetchone()[0] for k in ('panels','plans','configs')}
             result['pending']=d.execute("SELECT count(*) FROM app_orders WHERE status='pending'").fetchone()[0]
-            result['receipts']=d.execute("SELECT count(*) FROM receipts WHERE status='pending'").fetchone()[0]
+            result['receipts']=d.execute("SELECT count(*) FROM receipts WHERE status='pending' AND NOT EXISTS(SELECT 1 FROM app_orders WHERE receipt_id=receipts.id)").fetchone()[0]
+            result['receipt_total']=d.execute('SELECT count(*) FROM receipts').fetchone()[0]
             return result
     def order_details(self,oid):
         with self.db() as d:r=d.execute('SELECT id,customer,plan_name,tier,price,gb,days,receipt_id,status FROM app_orders WHERE id=?',(str(uuid.UUID(oid)),)).fetchone()
@@ -284,6 +302,18 @@ class Store:
     def set_meta(self,key,value):
         with self.db() as d:d.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(value)))
 
+def order_identity(oid,token):
+    if not isinstance(oid,str) or not isinstance(token,str):raise ValueError('شناسه سفارش نامعتبر است.')
+    return str(uuid.UUID(oid)),str(uuid.UUID(token))
+
+def integer(value):
+    # Reject JSON booleans, floats, oversized SQLite integers and malformed input.
+    if isinstance(value,bool) or not isinstance(value,(int,str)):raise ValueError('مقدار عددی نامعتبر است.')
+    if isinstance(value,str) and (len(value)>19 or not value.isascii() or not value.isdecimal()):raise ValueError('مقدار عددی نامعتبر است.')
+    n=int(value)
+    if not 0<=n<=2**63-1:raise ValueError('مقدار عددی نامعتبر است.')
+    return n
+
 def validate_name(value):
     value=str(value).strip()
     if not value or len(value)>120 or any(ord(c)<32 for c in value):raise ValueError('نام یا شناسه نامعتبر است.')
@@ -291,6 +321,6 @@ def validate_name(value):
 
 def validate_receipt(data,mime):
     signatures={'image/jpeg':b'\xff\xd8\xff','image/png':b'\x89PNG\r\n\x1a\n','application/pdf':b'%PDF-'}
-    if mime not in signatures or not data.startswith(signatures[mime]) or len(data)>8*1024*1024:raise ValueError('فایل رسید باید JPEG، PNG یا PDF و حداکثر ۸ مگابایت باشد.')
+    if not isinstance(mime,str) or mime not in signatures or not data.startswith(signatures[mime]) or len(data)>8*1024*1024:raise ValueError('فایل رسید باید JPEG، PNG یا PDF و حداکثر ۸ مگابایت باشد.')
 
 

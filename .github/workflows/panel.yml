@@ -1,7 +1,7 @@
-name: IranPro Panel V3.2.4
+name: IranPro Panel V3.2.5
 on:
   push:
-    branches: [panel-v324-candidate, main]
+    branches: [panel-v325-candidate, main]
     paths: ['panel/**', '.github/workflows/panel.yml']
   workflow_dispatch:
 permissions:
@@ -31,15 +31,15 @@ jobs:
           cp panel/{app.py,bot.py,store.py,connections.py,requirements.txt,install.sh,update.sh,setup-domain.sh,README.md} /tmp/iranpro-panel/
           cp -r panel/templates panel/static panel/tests /tmp/iranpro-panel/
           find /tmp/iranpro-panel -type d -name __pycache__ -prune -exec rm -rf {} +
-          tar -C /tmp -czf IranPro-One-Panel-v3.2.4.tar.gz iranpro-panel
-          sha256sum IranPro-One-Panel-v3.2.4.tar.gz > IranPro-One-Panel-v3.2.4.tar.gz.sha256
-          tar -tzf IranPro-One-Panel-v3.2.4.tar.gz
-      - name: Publish V3.2.4 separately from APK releases
-        if: github.ref == 'refs/heads/panel-v324-candidate'
+          tar -C /tmp -czf IranPro-One-Panel-v3.2.5.tar.gz iranpro-panel
+          sha256sum IranPro-One-Panel-v3.2.5.tar.gz > IranPro-One-Panel-v3.2.5.tar.gz.sha256
+          tar -tzf IranPro-One-Panel-v3.2.5.tar.gz
+      - name: Publish V3.2.5 separately from APK releases
+        if: github.ref == 'refs/heads/panel-v325-candidate'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create panel-v3.2.4 IranPro-One-Panel-v3.2.4.tar.gz IranPro-One-Panel-v3.2.4.tar.gz.sha256 --target "$GITHUB_SHA" --latest=false --title "IranPro One Panel & Bot V3.2.4" --notes "Server-assigned Eco/Elite sequential codes, nameless orders, authenticated order status and auto-import support for Beta15. Existing clients remain compatible. Retains V3.1 user lifecycle operations. Web and private Telegram admin bot. Mock API and Flask tests passed; real panel credentials required for production verification. Upgrade existing V3 with panel/update.sh; preserves configuration and data."
-          gh release view panel-v3.2.4 --json url,assets
+          gh release create panel-v3.2.5 IranPro-One-Panel-v3.2.5.tar.gz IranPro-One-Panel-v3.2.5.tar.gz.sha256 --target "$GITHUB_SHA" --latest=false --title "IranPro One Panel & Bot V3.2.5" --notes "Final audit: atomic resumable receipt uploads, interrupted-operation recovery without retries, revoked links, private bot and pending-order UI fixes. Compatible with Beta19. Mock API and Flask tests passed; real panels not tested. Upgrade existing V3 with panel/update.sh; preserves configuration and data."
+          gh release view panel-v3.2.5 --json url,assets
 
 
