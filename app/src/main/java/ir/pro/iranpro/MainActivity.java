@@ -222,9 +222,12 @@ public final class MainActivity extends Activity {
    if("eco".equals(currentTier())&&book!=null){
     JSONObject bondSettings=ProfileStore.loadBond(this,book.activeId());
     if(bondSettings!=null){
-     int[] pair=BondClient.nodes(profiles,selected);
-     if(pair==null){toast("کانفیگ Eco برای Bonding پیدا نشد");return;}
-     candidate=new BondClient(BondClient.Config.from(bondSettings),pair,selected);config=candidate.routeConfig(config);
+     try{
+      BondClient.Config autoBond=BondClient.subscription(source,profiles,selected);
+      int[] pair=BondClient.subscriptionNodes(profiles,selected,autoBond.port);
+      if(pair.length>=2){candidate=new BondClient(autoBond,pair,selected);config=candidate.routeConfig(config);}
+      else toast("دو کانفیگ هم‌پورت پیدا نشد؛ اتصال معمول Eco");
+     }catch(Exception invalid){candidate=null;toast("اشتراک مناسب Bonding نیست؛ اتصال معمول Eco");}
     }
    }
    IranVpnService.pendingTuning=tuning;IranVpnService.pendingSmart=smart;IranVpnService.pendingDiagnostics=session;IranVpnService.pendingExcluded=new HashSet<>(pref.getStringSet("excluded",Collections.emptySet()));IranVpnService.pendingBond=candidate;IranVpnService.pendingConfig=config;
@@ -412,19 +415,21 @@ public final class MainActivity extends Activity {
  String bondLaneLabel(BondClient b,int i){String tag=b.laneTags.get(i);int index=-1;try{if(tag.equals("proxy"))index=b.selected;else if(tag.startsWith("node-"))index=Integer.parseInt(tag.substring(5));}catch(Exception ignored){}String name=index>=0&&index<profiles.size()?profiles.get(index).label:"مسیر "+fa(""+(i+1));long ping=b.pings.get(i);return name+(ping>0?" • "+fa(""+ping)+" ms":"")+" • "+b.laneStatus.get(i);}
  void bondSettings(LinearLayout p){
   if(!"eco".equals(currentTier())||book==null)return;
-  LinearLayout c=card(p,PANEL,22);accent(c,R.drawable.atlas_signal,"IranPro Bonding • آزمایشی","تجمیع دو مسیر TCP • Cloudflare WSS",CYAN);space(c,8);
+  LinearLayout c=card(p,PANEL,22);accent(c,R.drawable.atlas_signal,"IranPro Bonding • آزمایشی","تنظیم خودکار از اشتراک هیدیفای",CYAN);space(c,8);
   final String id=book.activeId();JSONObject saved=null;try{saved=ProfileStore.loadBond(this,id);}catch(Exception e){add(c,t("خواندن تنظیمات امن ناموفق بود",12,GOLD,false));return;}
-  EditText host=new EditText(this);field(host);host.setTextColor(WHITE);host.setHintTextColor(MUTED);host.setText(saved==null?"bot1.iranpro1.site":saved.optString("host"));host.setSingleLine(true);host.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);host.setTextDirection(View.TEXT_DIRECTION_LTR);add(c,t("دامنه سرور",13,WHITE,false));add(c,host);space(c,6);
-  EditText port=new EditText(this);field(port);port.setTextColor(WHITE);port.setText(""+(saved==null?443:"wss".equals(saved.optString("transport"))?saved.optInt("port",443):443));port.setSingleLine(true);port.setInputType(InputType.TYPE_CLASS_NUMBER);add(c,t("پورت WSS",13,WHITE,false));add(c,port);space(c,6);
-  EditText token=new EditText(this);field(token);token.setTextColor(WHITE);token.setHintTextColor(MUTED);token.setHint(saved==null?"کلید ۶۴ کاراکتری":"کلید ذخیره شده؛ برای تغییر وارد کنید");token.setSingleLine(true);token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);add(c,t("کلید دسترسی آزمایشی",13,WHITE,false));add(c,token);space(c,6);
-  final JSONObject existing=saved;int[] pair=BondClient.nodes(profiles,selected);
-  add(c,t(pair==null?"کانفیگ Eco پیدا نشد":"انتخاب خودکار از "+fa(""+pair.length)+" کانفیگ؛ تست دسترسی WSS قبل از انتخاب",12,MUTED,false));space(c,6);
-  add(c,t("فقط TCP پورت ۸۰ و ۴۴۳؛ UDP و سایر ارتباط‌ها با روش معمول. در صورت شکست راه‌اندازی، ارتباط جدید از مسیر معمول Eco عبور می‌کند و IP خروجی ممکن است تغییر کند. قطع مسیر وسط انتقال ممکن است ارتباط را قطع کند. کلید فقط برای آزمون خصوصی است.",12,MUTED,false));space(c,8);
-  add(c,button(saved==null?"فعال‌سازی Bonding":"ذخیره تنظیمات Bonding",true,()->{
-   if(!accountReady())return;if(BondClient.nodes(profiles,selected)==null){toast("کانفیگ Eco پیدا نشد");return;}
-   try{String key=token.getText().toString().trim();if(key.isEmpty()&&existing!=null)key=existing.optString("token");BondClient.Config cfg=new BondClient.Config(host.getText().toString(),Integer.parseInt(port.getText().toString()),key);
-    ProfileStore.saveBond(this,id,cfg.json());token.setText("");toast("برای اتصال بعدی فعال شد");go(0);
-   }catch(Exception e){toast("دامنه، پورت و کلید ۶۴ کاراکتری را بررسی کنید");}
+  boolean ready=false;
+  try{
+   BondClient.Config cfg=BondClient.subscription(source,profiles,selected);
+   int[] pair=BondClient.subscriptionNodes(profiles,selected,cfg.port);ready=pair.length>=2;
+   add(c,t("دامنه: "+cfg.host,13,WHITE,false));space(c,6);
+   add(c,t("پورت کانفیگ: "+fa(""+cfg.port),13,WHITE,false));space(c,6);
+   add(c,t("کلید: UUID همان اشتراک (پنهان)",13,WHITE,false));space(c,6);
+   add(c,t(fa(""+pair.length)+" کانفیگ هم‌پورت برای انتخاب خودکار",12,MUTED,false));
+  }catch(Exception e){add(c,t("لینک HTTPS هیدیفای شامل UUID و کانفیگ معتبر لازم است.",12,GOLD,false));}
+  space(c,8);
+  add(c,t("نیازمند رله به‌روز در دامنه اشتراک؛ در صورت شکست اتصال دو مسیر، اتصال معمول Eco برقرار می‌شود. فقط TCP مقصد ۸۰/۴۴۳.",12,MUTED,false));space(c,8);
+  if(ready)add(c,button(saved==null?"فعال‌سازی Bonding خودکار":"ذخیره تنظیمات خودکار",true,()->{
+   if(!accountReady())return;try{ProfileStore.saveBond(this,id,Profiles.obj("auto",true));toast("برای اتصال بعدی فعال شد");go(0);}catch(Exception e){toast("ذخیره ناموفق بود");}
   }));
   if(saved!=null){space(c,6);add(c,button("خاموش کردن Bonding",false,()->{if(!accountReady())return;try{ProfileStore.saveBond(this,id,null);go(0);toast("Bonding خاموش شد");}catch(Exception e){toast("ذخیره ناموفق بود");}}));}
   space(p,12);
