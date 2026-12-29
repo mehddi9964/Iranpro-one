@@ -11,7 +11,7 @@ class _DashboardState extends State<Dashboard> {
  Map<dynamic,dynamic> data={};
  final globe=GlobalKey();
  static const cyan=Color(0xff6edaff), mint=Color(0xffa0e9c3), pale=Color(0xfff1f7ff), muted=Color(0xff9aaecb);
- Future<void> call(String name,[Object? value]) async { try { await bridge.invokeMethod(name,value); } on PlatformException {} on MissingPluginException {} }
+ Future<void> call(String name,[Object? value]) async { try { await bridge.invokeMethod(name,value); } on PlatformException { return; } on MissingPluginException { return; } }
  @override void initState(){super.initState();bridge.setMethodCallHandler((c) async {if(c.method=='state'&&mounted){setState(()=>data=Map<dynamic,dynamic>.from(c.arguments as Map));} });WidgetsBinding.instance.addPostFrameCallback((_)=>call('ready'));}
  @override void dispose(){bridge.setMethodCallHandler(null);super.dispose();}
  void position(){ final box=globe.currentContext?.findRenderObject();if(box is RenderBox&&box.hasSize){final p=box.localToGlobal(Offset.zero);call('position',{'x':p.dx,'y':p.dy,'w':box.size.width,'h':box.size.height});}}
