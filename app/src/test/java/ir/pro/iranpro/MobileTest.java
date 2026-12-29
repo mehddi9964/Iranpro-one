@@ -69,18 +69,18 @@ public class MobileTest {
     a.quota.total=500L<<30;a.quota.download=123L<<30;a.quota.upload=15L<<30;
     a.book=new AccountBook(null);a.book.put(AccountBook.snapshot(a.profiles,"https://sample.example/one",-1,a.quota),"","Eco-1","eco","one",true);
     a.book.put(AccountBook.snapshot(a.profiles,"https://sample.example/two",0,new Profiles.Quota()),"","Elite-2","elite","two",false);a.applyAccount();
-    for(int page=0;page<11;page++){
+    for(int page=0;page<12;page++){
      context=Arrays.toString(s)+" page="+page;if(page==5||page==6){a.catalogBusy=true;a.salePlan=new JSONObject("{\"id\":1,\"name\":\"Test plan\",\"tier\":\"Eco\",\"price\":1000,\"gb\":20,\"days\":30}");a.catalog=new JSONArray().put(a.salePlan);}a.go(page);ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
      root.measure(View.MeasureSpec.makeMeasureSpec(s[0],View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(s[1]-64,View.MeasureSpec.EXACTLY));
      root.layout(0,0,s[0],s[1]-64);check(root);assertTrue(((ViewGroup)root).getChildAt(0).getHeight()>80);
     }
     context=Arrays.toString(s)+" drawer";View drawer=a.drawerContent(()->{});int dw=Math.min(420,(int)(s[0]*.88f));drawer.measure(View.MeasureSpec.makeMeasureSpec(dw,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));drawer.layout(0,0,dw,drawer.getMeasuredHeight());check(drawer);
     a.go(0);for(String state:new String[]{"starting","tunnel","connected","stopping","idle","error"}){
-      IranVpnService.state=state;a.updateStatus();assertEquals(state.equals("connected"),a.signal.getText().toString().equals("متصل"));if(state.equals("connected")){assertEquals(MainActivity.CONNECTED,a.signal.getCurrentTextColor());assertEquals("قطع اتصال",a.orbLabel.getText().toString());}
+      IranVpnService.state=state;a.updateStatus();assertEquals(state,a.orb.currentState());assertNotNull(a.globeTouch);assertNull(a.signal);assertNull(a.orbLabel);if(state.equals("connected"))assertEquals(MainActivity.CONNECTED,a.homePing.getCurrentTextColor());
     }IranVpnService.state="idle";
    }
   }
-  assertEquals(0,errors);System.out.println("PASS 77 screen layouts and 7 menu layouts");assertEquals("connected",IranVpnService.verifiedState(204));
+  assertEquals(0,errors);System.out.println("PASS 84 screen layouts and 7 menu layouts");assertEquals("connected",IranVpnService.verifiedState(204));
   for(int code:new int[]{-1,200,302,500})assertEquals("tunnel",IranVpnService.verifiedState(code));
  }
  @Test public void atlasScreenshot()throws Exception{
@@ -95,7 +95,7 @@ public class MobileTest {
     IranVpnService.state=state;IranVpnService.latencyMs=128;a.go(0);a.updateStatus();
     ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
     root.measure(View.MeasureSpec.makeMeasureSpec(393,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(804,View.MeasureSpec.EXACTLY));root.layout(0,0,393,804);
-    a.content.animate().cancel();a.content.setAlpha(1);a.content.setTranslationY(0);a.signal.animate().cancel();a.signal.setAlpha(1);a.signal.setScaleX(1);a.signal.setScaleY(1);
+    a.content.animate().cancel();a.content.setAlpha(1);a.content.setTranslationY(0);
     check(root);
     assertTrue("atlas info cards below viewport",a.homePing.getBottom()>0);
     assertEquals("four tabs",4,((ViewGroup)((ViewGroup)((ViewGroup)root).getChildAt(1)).getChildAt(0)).getChildCount());
@@ -240,6 +240,7 @@ public class MobileTest {
   System.out.println("PASS live ping request gate, visual states and canvas rendering");
  }
 }
+
 
 
 

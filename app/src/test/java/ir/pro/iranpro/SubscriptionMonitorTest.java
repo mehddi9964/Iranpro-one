@@ -52,12 +52,14 @@ public class SubscriptionMonitorTest {
      IranVpnService.state=state;IranVpnService.exitLocation="connected".equals(state)?new ExitLocation(52.5,13.4,"DE"):null;a.updateStatus();
      View root=((ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
      root.measure(View.MeasureSpec.makeMeasureSpec(size[0],View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(size[1]-64,View.MeasureSpec.EXACTLY));root.layout(0,0,size[0],size[1]-64);
-     assertTrue(a.orb.getBottom()<=a.signal.getTop());assertTrue(a.signal.getBottom()<=a.exitLabel.getTop());assertTrue(a.exitLabel.getBottom()<=a.caption.getTop());assertTrue(a.caption.getBottom()<=a.orbLabel.getTop());
-     assertEquals(state.equals("connected"),a.signal.getText().toString().equals("متصل"));assertFalse(a.caption.getText().toString().contains("Bonding Eco"));
+     assertNull(a.signal);assertNull(a.exitLabel);assertNull(a.caption);assertNull(a.orbLabel);assertNull(a.daysBar);assertNotNull(a.volumeBar);
+     assertTrue(a.globeTouch.isClickable());assertTrue(a.globeTouch.getHeight()>0);assertTrue(a.orb.getWidth()>0);assertTrue(a.orb.getHeight()>=a.globeTouch.getHeight());
+     View ping=(View)a.homePing.getParent();assertTrue(a.globeTouch.getBottom()<=ping.getTop());
+     assertEquals(state,a.orb.currentState());assertEquals(state.equals("connected"),a.orb.hasRoute());
     }
-    IranVpnService.state="idle";IranVpnService.exitLocation=null;a.go(11);assertNotNull(a.logsText);assertNotNull(a.logBond);
+    IranVpnService.state="idle";IranVpnService.exitLocation=null;a.go(11);assertNotNull(a.logsText);assertNotNull(a.logBond);assertNotNull(a.logSession);
    }
   }
-  System.out.println("PASS separate dashboard labels at four screen sizes and six connection states");
+  System.out.println("PASS globe-only connection controls and separate logs at four screen sizes and six states");
  }
 }

@@ -1,0 +1,6 @@
+Earth imagery: NASA Earth Observatory.
+Day: NASA Goddard Space Flight Center; Blue Marble by Reto Stöckli, enhancements by Robert Simmon.
+https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57730/land_ocean_ice_2048.jpg
+Night: NASA Earth Observatory images by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román, NASA Goddard Space Flight Center.
+https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144897/BlackMarble_2016_01deg_gray.jpg
+Static historical imagery, color graded and projected locally at runtime. NASA does not endorse IranPro One.

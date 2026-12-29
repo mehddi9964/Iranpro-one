@@ -47,6 +47,17 @@ final class ConnectionOrb extends View {
  private void ring(Canvas c,float x,float y,float r,int color,float width){stroke(color,width);c.drawCircle(x,y,r,p);}
  @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);if(visibility==VISIBLE)invalidate();}
  private ExitLocation location;
+ private boolean wall;private float wallX,wallY,wallRadius;private Bitmap texture;private String textureKey="",requestedKey="";private final RectF textureRect=new RectF();
+ private static final float[][] STARS=stars();
+ private static float[][] stars(){java.util.Random r=new java.util.Random(9147);float[][] a=new float[140][3];for(float[] v:a){v[0]=r.nextFloat();v[1]=r.nextFloat();v[2]=r.nextFloat();}return a;}
+ void wallpaper(float x,float y,float radius){wall=true;wallX=x;wallY=y;wallRadius=radius;invalidate();}
+ String currentState(){return state;}
+ boolean hasRoute(){return location!=null;}
+ private void prepareTexture(float[] center,float[] right,float[] north,String key){
+  if(key.equals(requestedKey))return;requestedKey=key;
+  final Context context=getContext().getApplicationContext();
+  EarthTexture.WORK.execute(()->{try{Bitmap b=EarthTexture.project(context,center,right,north);post(()->{if(!key.equals(requestedKey)){b.recycle();return;}Bitmap old=texture;texture=b;textureKey=key;if(old!=null)old.recycle();invalidate();});}catch(Exception ignored){}});
+ }
  private static final float[] IRAN=vector(32.4,53.7);
  void location(ExitLocation value){if(location!=value){location=value;invalidate();}}
  static float[] vector(double lat,double lon){double a=Math.toRadians(lat),b=Math.toRadians(lon);return new float[]{(float)(Math.cos(a)*Math.sin(b)),(float)Math.sin(a),(float)(Math.cos(a)*Math.cos(b))};}
@@ -69,19 +80,24 @@ final class ConnectionOrb extends View {
   boolean animate=ValueAnimator.areAnimatorsEnabled(),up=verified(state),waiting="starting".equals(state)||"tunnel".equals(state)||"stopping".equals(state);
   long now=SystemClock.uptimeMillis();float t=animate?(now%3500)/3500f:.3f,breath=animate?(float)Math.sin(now/1700d):0;
   int edge=up?0xff83e8bc:waiting?0xff61dfff:state.equals("error")?0xffff7494:0xff468fff;
-  float cx=getWidth()/2f,cy=getHeight()/2f,r=Math.min(getWidth(),getHeight())*.40f*press;
+  float cx=wall?wallX:getWidth()/2f,cy=wall?wallY:getHeight()/2f,r=(wall?wallRadius:Math.min(getWidth(),getHeight())*.43f)*press;
+  if(r<=0)return;
+  if(wall){fill(0xff020815);c.drawRect(0,0,getWidth(),getHeight(),p);for(float[] star:STARS){fill(alpha(0xff88caff,(int)(25+star[2]*110)));c.drawCircle(star[0]*getWidth(),star[1]*getHeight(),Math.max(.5f,star[2]*1.3f),p);}}
   c.save();
   fill(0xff000000);p.setShader(new RadialGradient(cx,cy,r*1.24f,new int[]{0x001d6aff,0x001d6aff,alpha(edge,58),0x001d6aff},new float[]{0,.73f,.84f,1},Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r*1.24f,p);
   fill(DEEP);p.setShader(new RadialGradient(cx-r*.35f,cy-r*.4f,r*1.65f,new int[]{0xff153e68,0xff0a2347,0xff020b1a},null,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);
   float[] end=location==null?null:vector(location.lat,location.lon);
-  float[] center=end==null?vector(30,52+3*breath):greatCircle(IRAN,end,.5);
+  float[] center=end==null?vector(28,38):greatCircle(IRAN,end,.5);
   float[] right=norm(new float[]{center[2],0,-center[0]}),north=norm(cross(center,right));
-  // Original low-resolution coastline dots; exact endpoints and arc use spherical coordinates.
-  for(float[] d:DOTS){float depth=dot(d,center);if(depth<=.015f)continue;fill(alpha(up?0xff4bceaa:0xff4dafff,(int)(65+155*depth)));c.drawCircle(cx+dot(d,right)*r,cy-dot(d,north)*r,Math.max(.7f,r*(.003f+.004f*depth)),p);}
+  String key=end==null?"idle":String.format(java.util.Locale.US,"%.3f,%.3f",location.lat,location.lon);
+  prepareTexture(center,right,north,key);
+  c.save();c.rotate(animate?breath*.8f:0,cx,cy);
+  if(texture!=null&&key.equals(textureKey)){textureRect.set(cx-r,cy-r,cx+r,cy+r);fill(Color.WHITE);p.setFilterBitmap(true);c.drawBitmap(texture,null,textureRect,p);}
+  else for(float[] d:DOTS){float depth=dot(d,center);if(depth<=.015f)continue;fill(alpha(up?0xff4bceaa:0xff4dafff,(int)(65+155*depth)));c.drawCircle(cx+dot(d,right)*r,cy-dot(d,north)*r,Math.max(.7f,r*(.003f+.004f*depth)),p);}
   // Precomputed geodesic graticules; no trigonometry/allocation per grid point per frame.
   stroke(alpha(edge,35),Math.max(.6f,r*.003f));
   for(float[][] line:GRID){route.reset();boolean start=false;for(float[] q:line){if(dot(q,center)<=0){start=false;continue;}float x=cx+dot(q,right)*r,y=cy-dot(q,north)*r;if(!start)route.moveTo(x,y);else route.lineTo(x,y);start=true;}c.drawPath(route,p);}
-  ring(c,cx,cy,r,alpha(edge,180),Math.max(1.3f,r*.013f));ring(c,cx,cy,r*1.07f,alpha(edge,waiting?130:50),Math.max(1f,r*.006f));
+  ring(c,cx,cy,r,alpha(up?0xff4398ff:edge,185),Math.max(1.3f,r*.013f));ring(c,cx,cy,r*1.07f,alpha(edge,waiting?130:55+(int)(25*breath)),Math.max(1f,r*.006f));
   if(end!=null){
    route.reset();for(int i=0;i<=64;i++){float[] q=greatCircle(IRAN,end,i/64d);float x=cx+dot(q,right)*r,y=cy-dot(q,north)*r;if(i==0)route.moveTo(x,y);else route.lineTo(x,y);}
    stroke(alpha(edge,55),r*.065f);c.drawPath(route,p);stroke(alpha(edge,140),r*.032f);c.drawPath(route,p);stroke(edge,r*.014f);c.drawPath(route,p);
@@ -91,7 +107,7 @@ final class ConnectionOrb extends View {
   marker(c,cx+dot(IRAN,right)*r,cy-dot(IRAN,north)*r,edge,t);
   if(waiting){rect.set(cx-r*1.1f,cy-r*1.1f,cx+r*1.1f,cy+r*1.1f);stroke(edge,Math.max(2f,r*.014f));c.drawArc(rect,t*360,74,false,p);}
   else if(up&&animate&&now-changed<1300){float f=(now-changed)/1300f;ring(c,cx,cy,r*(1.04f+.13f*f),alpha(edge,(int)(155*(1-f))),2.5f);}
-  c.restore();
-  if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(waiting?24:up?42:90);
+  c.restore();c.restore();
+  if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(waiting?33:up?40:90);
  }
 }
