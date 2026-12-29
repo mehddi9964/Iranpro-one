@@ -40,8 +40,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/dist"
-          gh release create iranpro-bond-rust06 iranpro-bond-rust-linux-x86_64 iranpro-bond-rust-linux-x86_64.sha256 update-rust-06.sh bond-rust-bench.txt --target "$GITHUB_SHA" --latest=false --prerelease --title "IranPro Rust Bond relay 0.6" --notes "IPB2/3/4 compatible, jitter-aware scheduling, flow-wide idle timer, stalled ACK detection. Local tests only. No mid-flow lane retransmission. Automatic rollback."
-          gh release view iranpro-bond-rust06 --json url,assets
+          gh release create iranpro-bond-rust06 --repo mehddi9964/Iranpro-one iranpro-bond-rust-linux-x86_64 iranpro-bond-rust-linux-x86_64.sha256 update-rust-06.sh bond-rust-bench.txt --target "$GITHUB_SHA" --latest=false --prerelease --title "IranPro Rust Bond relay 0.6" --notes "IPB2/3/4 compatible, jitter-aware scheduling, flow-wide idle timer, stalled ACK detection. Local tests only. No mid-flow lane retransmission. Automatic rollback."
+          gh release view iranpro-bond-rust06 --repo mehddi9964/Iranpro-one --json url,assets
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -295,6 +295,11 @@ jobs:
           name: beta31-ui-previews
           path: iranpro/app/build/atlas-preview/*.png
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beta31-tested-unsigned-apk
+          path: iranpro/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
       - name: Sign ARM64 test APK with exact existing certificate
         env:
           KEYSTORE_B64: ${{ secrets.IRANPRO_KEYSTORE_B64 }}
@@ -317,5 +322,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create iranpro-beta31 IranPro-One-Beta31-arm64-v8a.apk IranPro-One-Beta31-arm64-v8a.apk.sha256 --target "$GITHUB_SHA" --latest=false --prerelease --title "IranPro One Beta 31 ARM64" --notes "IranPro Core 1.0-alpha.1 Rust connection controller: Smart Ping adjusts the cap for new bonded flows from real health/traffic samples. Go/sing-box remains the protocol/TUN data plane. Flutter pilot UI; physical device and Cloudflare validation pending. Existing signing certificate verified."
-          gh release view iranpro-beta31 --json url,assets
+          gh release create iranpro-beta31 --repo mehddi9964/Iranpro-one IranPro-One-Beta31-arm64-v8a.apk IranPro-One-Beta31-arm64-v8a.apk.sha256 --target "$GITHUB_SHA" --latest=false --prerelease --title "IranPro One Beta 31 ARM64" --notes "IranPro Core 1.0-alpha.1 Rust connection controller: Smart Ping adjusts the cap for new bonded flows from real health/traffic samples. Go/sing-box remains the protocol/TUN data plane. Flutter pilot UI; physical device and Cloudflare validation pending. Existing signing certificate verified."
+          gh release view iranpro-beta31 --repo mehddi9964/Iranpro-one --json url,assets
