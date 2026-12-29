@@ -11,6 +11,17 @@ import org.json.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34)
 public class BondTest {
+ @Test public void subscriptionAutoSettings()throws Exception{
+  ArrayList<Profiles.Profile> p=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@one.example:8443#One\nss://YWVzLTI1Ni1nY206dGVzdA@two.example:8443#Two\nss://YWVzLTI1Ni1nY206dGVzdA@three.example:443#Three");
+  BondClient.Config c=BondClient.subscription("https://sub.example:443/path/12345678-1234-4234-8234-123456789abc/all.txt",p,-1);
+  assertEquals("sub.example",c.host);assertEquals(8443,c.port);assertEquals("495042322d555345522d55554944312112345678123442348234123456789abc",c.token);
+  assertArrayEquals(new int[]{0,1},BondClient.subscriptionNodes(p,-1,c.port));
+  assertEquals(443,BondClient.subscription("https://sub.example/path/12345678-1234-4234-8234-123456789abc/",p,2).port);
+  for(String bad:new String[]{"http://sub.example/path/12345678-1234-4234-8234-123456789abc/","https://sub.example/path/no-user","https://sub.example/path/12345678-1234-4234-8234-123456789abc/12345678-1234-4234-8234-123456789abc"}){
+   try{BondClient.subscription(bad,p,-1);fail("invalid subscription accepted");}catch(IllegalArgumentException expected){}
+  }
+ }
+
  @Test public void nativeRoutes()throws Exception{
   ArrayList<Profiles.Profile> p=Profiles.parseAll("ss://YWVzLTI1Ni1nY206dGVzdA@one.example:443#One\nss://YWVzLTI1Ni1nY206dGVzdA@two.example:443#Two");
   assertArrayEquals(new int[]{0,1},BondClient.nodes(p,-1));
