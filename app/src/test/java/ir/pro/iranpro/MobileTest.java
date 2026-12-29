@@ -74,13 +74,13 @@ public class MobileTest {
      root.measure(View.MeasureSpec.makeMeasureSpec(s[0],View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(s[1]-64,View.MeasureSpec.EXACTLY));
      root.layout(0,0,s[0],s[1]-64);check(root);assertTrue(((ViewGroup)root).getChildAt(0).getHeight()>80);
     }
-    context=Arrays.toString(s)+" drawer";View drawer=a.drawerContent(()->{});int dw=Math.min(420,(int)(s[0]*.88f));drawer.measure(View.MeasureSpec.makeMeasureSpec(dw,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));drawer.layout(0,0,dw,drawer.getMeasuredHeight());check(drawer);
+    assertArrayEquals(new int[]{0,7,5,1,3},a.destinations);
     a.go(0);for(String state:new String[]{"starting","tunnel","connected","stopping","idle","error"}){
       IranVpnService.state=state;a.updateStatus();assertEquals(state,a.orb.currentState());assertNotNull(a.globeTouch);assertNull(a.signal);assertNull(a.orbLabel);if(state.equals("connected"))assertEquals(MainActivity.CONNECTED,a.homePing.getCurrentTextColor());
     }IranVpnService.state="idle";
    }
   }
-  assertEquals(0,errors);System.out.println("PASS 84 screen layouts and 7 menu layouts");assertEquals("connected",IranVpnService.verifiedState(204));
+  assertEquals(0,errors);System.out.println("PASS 84 screen layouts and five-tab navigation");assertEquals("connected",IranVpnService.verifiedState(204));
   for(int code:new int[]{-1,200,302,500})assertEquals("tunnel",IranVpnService.verifiedState(code));
  }
  @Test public void atlasScreenshot()throws Exception{

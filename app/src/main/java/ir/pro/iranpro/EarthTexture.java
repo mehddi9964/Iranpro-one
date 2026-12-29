@@ -21,7 +21,7 @@ final class EarthTexture {
   int x=Math.max(0,Math.min(width-1,(int)(u*width))),y=Math.max(0,Math.min(height-1,(int)(v*height)));return tex[y*width+x];
  }
  private static int clamp(double n){return Math.max(0,Math.min(255,(int)n));}
- static Bitmap project(Context c,float[] center,float[] right,float[] north)throws IOException{
+ static Bitmap project(Context c,float[] center,float[] right,float[] north,float sunlight)throws IOException{
   load(c);final int size=640;int[] out=new int[size*size];
   for(int yy=0;yy<size;yy++)for(int xx=0;xx<size;xx++){
    double x=(xx+.5)*2/size-1,y=1-(yy+.5)*2/size,rr=x*x+y*y;if(rr>1)continue;
@@ -32,7 +32,8 @@ final class EarthTexture {
    double intensity=.27+.73*Math.pow(Math.max(0,z),.4),luma=(red*.28+green*.48+blue*.24);
    double glow=Math.pow(light,1.3)*195, rim=Math.pow(1-z,3)*35;
    int cr=clamp((luma*.44+red*.12+glow*.92+rim*.16)*intensity),cg=clamp((luma*.75+green*.18+glow*.72+rim*.7)*intensity),cb=clamp((luma*.98+blue*.40+glow*.38+rim+17)*intensity);
-   out[yy*size+xx]=Color.argb(255,cr,cg,cb);
+   double dayR=(red*.88+luma*.12+rim*.16)*intensity,dayG=(green*.90+luma*.10+rim*.6)*intensity,dayB=(blue*.96+rim+12)*intensity;
+   out[yy*size+xx]=Color.argb(255,clamp(cr*(1-sunlight)+dayR*sunlight),clamp(cg*(1-sunlight)+dayG*sunlight),clamp(cb*(1-sunlight)+dayB*sunlight));
   }
   return Bitmap.createBitmap(out,size,size,Bitmap.Config.ARGB_8888);
  }
