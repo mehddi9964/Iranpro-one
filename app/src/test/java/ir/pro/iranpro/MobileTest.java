@@ -98,7 +98,7 @@ public class MobileTest {
     a.content.animate().cancel();a.content.setAlpha(1);a.content.setTranslationY(0);
     check(root);
     assertTrue("atlas info cards below viewport",a.homePing.getBottom()>0);
-    assertEquals("four tabs",4,((ViewGroup)((ViewGroup)((ViewGroup)root).getChildAt(1)).getChildAt(0)).getChildCount());
+    assertEquals("five tabs",5,((ViewGroup)((ViewGroup)((ViewGroup)root).getChildAt(1)).getChildAt(0)).getChildCount());
     android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(393,804,android.graphics.Bitmap.Config.ARGB_8888);
     root.draw(new android.graphics.Canvas(image));try(java.io.OutputStream stream=Files.newOutputStream(out.resolve("atlas-"+state+".png"))){image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream);}image.recycle();
    }

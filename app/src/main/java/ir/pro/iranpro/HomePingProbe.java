@@ -15,7 +15,8 @@ final class HomePingProbe {
   try{
    ConnectivityManager cm=(ConnectivityManager)c.getSystemService(Context.CONNECTIVITY_SERVICE);
    Network n=cm.getActiveNetwork();NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);
-   if(cap==null||!cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return -1;
+   if(cap==null||!cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)){n=null;for(Network candidate:cm.getAllNetworks()){NetworkCapabilities cc=cm.getNetworkCapabilities(candidate);if(cc!=null&&cc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)){n=candidate;break;}}}
+   if(n==null)return -1;
    long start=SystemClock.elapsedRealtime();
    h=(HttpsURLConnection)n.openConnection(new URL("https://www.gstatic.com/generate_204"));
    h.setConnectTimeout(2200);h.setReadTimeout(2200);h.setInstanceFollowRedirects(false);h.setUseCaches(false);
