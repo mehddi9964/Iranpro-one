@@ -6,8 +6,8 @@ android {
   applicationId 'ir.pro.iranpro.beta'
   minSdk 26
   targetSdk 34
-  versionCode 32
-  versionName '1.0.0-beta.22.3'
+  versionCode 33
+  versionName '1.0.0-beta.22.4'
  }
  if (System.getenv('IRANPRO_KEYSTORE_FILE')) {
   signingConfigs {
