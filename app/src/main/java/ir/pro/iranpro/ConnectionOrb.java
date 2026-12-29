@@ -11,6 +11,10 @@ import java.util.ArrayList;
 final class ConnectionOrb extends View {
  static final int BLUE=0xff287dff,CYAN=0xffa0e9c3,DEEP=0xff051228,GREY=0xff55759d;
  private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+ private final Paint flagPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
+ private final DestinationBadge destinationBadge=new DestinationBadge();
+ private final Path flagClip=new Path();
+ private final Rect flagBounds=new Rect();
  private final RectF rect=new RectF();
  private final Path shield=new Path(),symbol=new Path(),route=new Path();
  private final PathMeasure measure=new PathMeasure();
@@ -38,7 +42,7 @@ final class ConnectionOrb extends View {
  void atlas(boolean value){atlas=value;invalidate();}
  static int color(String s){return "connected".equals(s)?CYAN:"error".equals(s)?0xffff6d87:"idle".equals(s)?GREY:BLUE;}
  static boolean verified(String s){return "connected".equals(s);}
- void state(String value){if(!state.equals(value)){state=value;changed=SystemClock.uptimeMillis();invalidate();}}
+ void state(String value){if(!state.equals(value)){state=value;changed=SystemClock.uptimeMillis();syncDestination();invalidate();}}
  void tap(){if(!ValueAnimator.areAnimatorsEnabled())return;if(tapAnimator!=null)tapAnimator.cancel();tapAnimator=ValueAnimator.ofFloat(.93f,1.035f,1f);tapAnimator.setDuration(300);tapAnimator.addUpdateListener(v->{press=(float)v.getAnimatedValue();invalidate();});tapAnimator.start();}
  @Override protected void onDetachedFromWindow(){if(tapAnimator!=null)tapAnimator.cancel();super.onDetachedFromWindow();}
  private void stroke(int color,float width){p.setShader(null);p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(width);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
@@ -59,7 +63,8 @@ final class ConnectionOrb extends View {
   EarthTexture.WORK.execute(()->{try{Bitmap b=EarthTexture.project(context,center,right,north,sun);post(()->{if(!key.equals(requestedKey)){b.recycle();return;}Bitmap old=texture;if(previousTexture!=null){previousTexture.recycle();previousTexture=null;}if(old!=null&&camera.equals(textureCamera)&&ValueAnimator.areAnimatorsEnabled()){previousTexture=old;blendStart=SystemClock.uptimeMillis();}else if(old!=null)old.recycle();texture=b;textureKey=key;textureCamera=camera;invalidate();});}catch(Exception ignored){}});
  }
  private static final float[] IRAN=vector(32.4,53.7);
- void location(ExitLocation value){if(location!=value){location=value;invalidate();}}
+ void location(ExitLocation value){if(location!=value){location=value;syncDestination();invalidate();}}
+ private void syncDestination(){destinationBadge.target(verified(state)?location:null,SystemClock.uptimeMillis());}
  static float[] vector(double lat,double lon){double a=Math.toRadians(lat),b=Math.toRadians(lon);return new float[]{(float)(Math.cos(a)*Math.sin(b)),(float)Math.sin(a),(float)(Math.cos(a)*Math.cos(b))};}
  static float dot(float[] a,float[] b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
  static float[] norm(float[] a){float n=(float)Math.sqrt(dot(a,a));if(n<.00001f)return new float[]{0,0,1};return new float[]{a[0]/n,a[1]/n,a[2]/n};}
@@ -75,6 +80,33 @@ final class ConnectionOrb extends View {
  private void marker(Canvas c,float x,float y,int tint,float pulse){
   fill(alpha(tint,32));c.drawCircle(x,y,10+pulse*5,p);ring(c,x,y,8,alpha(tint,120),1.2f);fill(tint);c.drawCircle(x,y,4.2f,p);fill(0xffeffaff);c.drawCircle(x,y,2,p);
  }
+ private void drawDestination(Canvas c,float x,float y,float globeR,float globeY,ExitLocation exit,float opacity){
+  if(opacity<=0||exit==null)return;
+  String glyph=DestinationBadge.flag(exit.country);if(glyph.isEmpty())return;
+  float density=getResources().getDisplayMetrics().density,rr=Math.max(9*density,Math.min(15*density,globeR*.086f));
+  float bx=Math.max(rr+3*density,Math.min(getWidth()-rr-3*density,x));
+  float above=y-rr-9*density,by=above-rr<globeY-globeR+2*density?y+rr+9*density:above;
+  int opacityByte=(int)(255*opacity);
+  // Draw in an isolated layer so the colored flag, stem, and glow fade together.
+  int layer=opacityByte==255?c.save():c.saveLayerAlpha(Math.min(x,bx)-rr-8*density,Math.min(y,by)-rr-8*density,Math.max(x,bx)+rr+8*density,Math.max(y,by)+rr+8*density,opacityByte);
+  stroke(0xffa0e9c3,Math.max(1.4f,1.3f*density));c.drawLine(x,y,bx,by,p);
+  fill(0x309fe9c3);c.drawCircle(bx,by,rr+4*density,p);
+  fill(0xff081d2b);c.drawCircle(bx,by,rr,p);
+  c.save();flagClip.reset();flagClip.addCircle(bx,by,rr-.8f*density,Path.Direction.CW);c.clipPath(flagClip);
+  // Full-color country glyph from Android's system emoji font: entirely offline.
+  flagPaint.setTypeface(Typeface.DEFAULT);flagPaint.setTextAlign(Paint.Align.CENTER);flagPaint.setColor(Color.WHITE);
+  flagPaint.setTextSize(rr*2.3f);
+  if(flagPaint.hasGlyph(glyph)){
+   flagPaint.getTextBounds(glyph,0,glyph.length(),flagBounds);
+   float baseline=by-(flagBounds.top+flagBounds.bottom)*.5f;
+   c.drawText(glyph,bx,baseline,flagPaint);
+  }else {
+   // Older fonts may not include a particular flag; never substitute a wrong flag.
+   flagPaint.setTextSize(rr*.88f);flagPaint.setTypeface(Typeface.DEFAULT_BOLD);Paint.FontMetrics fm=flagPaint.getFontMetrics();
+   c.drawText(exit.country,bx,by-(fm.ascent+fm.descent)*.5f,flagPaint);
+  }
+  c.restore();ring(c,bx,by,rr,0xffa0e9c3,Math.max(1.2f,1.35f*density));c.restoreToCount(layer);
+ }
  @Override protected void onDraw(Canvas c){
   super.onDraw(c);if(getWidth()<1||getHeight()<1)return;
   boolean animate=ValueAnimator.areAnimatorsEnabled(),up=verified(state),waiting="starting".equals(state)||"tunnel".equals(state)||"stopping".equals(state);
@@ -87,9 +119,11 @@ final class ConnectionOrb extends View {
   fill(0xff000000);p.setShader(new RadialGradient(cx,cy,r*1.24f,new int[]{0x001d6aff,0x001d6aff,alpha(edge,58),0x001d6aff},new float[]{0,.73f,.84f,1},Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r*1.24f,p);
   fill(DEEP);p.setShader(new RadialGradient(cx-r*.35f,cy-r*.4f,r*1.65f,new int[]{0xff153e68,0xff0a2347,0xff020b1a},null,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);
   float[] end=location==null?null:vector(location.lat,location.lon);
-  float[] center=end==null?vector(28,38):greatCircle(IRAN,end,.5);
+  ExitLocation badge=destinationBadge.position(now,animate);
+  ExitLocation camera=location!=null?location:badge;float[] cameraEnd=camera==null?null:vector(camera.lat,camera.lon);
+  float[] center=cameraEnd==null?vector(28,38):greatCircle(IRAN,cameraEnd,.5);
   float[] right=norm(new float[]{center[2],0,-center[0]}),north=norm(cross(center,right));
-  String key=end==null?"idle":String.format(java.util.Locale.US,"%.3f,%.3f",location.lat,location.lon);
+  String key=camera==null?"idle":String.format(java.util.Locale.US,"%.3f,%.3f",camera.lat,camera.lon);
   if(now-lightCheck>=30000){lightStep=TehranLighting.step(System.currentTimeMillis());lightCheck=now;}
   prepareTexture(center,right,north,key+":"+lightStep,key,lightStep/16f);
   c.save();c.rotate(animate?breath*.8f:0,cx,cy);
@@ -108,6 +142,7 @@ final class ConnectionOrb extends View {
   marker(c,cx+dot(IRAN,right)*r,cy-dot(IRAN,north)*r,edge,t);
   if(waiting){rect.set(cx-r*1.1f,cy-r*1.1f,cx+r*1.1f,cy+r*1.1f);stroke(edge,Math.max(2f,r*.014f));c.drawArc(rect,t*360,74,false,p);}
   else if(up&&animate&&now-changed<1300){float f=(now-changed)/1300f;ring(c,cx,cy,r*(1.04f+.13f*f),alpha(edge,(int)(155*(1-f))),2.5f);}
+  if(badge!=null){float[] point=vector(badge.lat,badge.lon);drawDestination(c,cx+dot(point,right)*r,cy-dot(point,north)*r,r,cy,badge,destinationBadge.opacity(now,animate));}
   c.restore();c.restore();
   if(isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(animate?(waiting?33:up?40:90):30000);
  }

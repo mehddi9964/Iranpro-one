@@ -92,17 +92,18 @@ public class MobileTest {
    a.book=new AccountBook(null);a.book.put(AccountBook.snapshot(a.profiles,"https://sample.example/one",0,a.quota),"","حساب اصلی","eco","one",true);a.applyAccount();
    Path out=Paths.get("build/atlas-preview");Files.createDirectories(out);
    for(String state:new String[]{"idle","starting","connected"}){
-    IranVpnService.state=state;IranVpnService.latencyMs=128;a.go(0);a.updateStatus();
+    IranVpnService.state=state;IranVpnService.exitLocation="connected".equals(state)?new ExitLocation(52.52,13.405,"DE"):null;IranVpnService.latencyMs=128;a.go(0);a.updateStatus();
     ViewGroup parent=a.findViewById(android.R.id.content);View root=parent.getChildAt(0);
     root.measure(View.MeasureSpec.makeMeasureSpec(393,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(804,View.MeasureSpec.EXACTLY));root.layout(0,0,393,804);
     a.content.animate().cancel();a.content.setAlpha(1);a.content.setTranslationY(0);
+    org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(400));
     check(root);
     assertTrue("atlas info cards below viewport",a.homePing.getBottom()>0);
     assertEquals("five tabs",5,((ViewGroup)((ViewGroup)((ViewGroup)root).getChildAt(1)).getChildAt(0)).getChildCount());
     android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(393,804,android.graphics.Bitmap.Config.ARGB_8888);
     root.draw(new android.graphics.Canvas(image));try(java.io.OutputStream stream=Files.newOutputStream(out.resolve("atlas-"+state+".png"))){image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream);}image.recycle();
    }
-   IranVpnService.state="idle";IranVpnService.latencyMs=-1;
+   IranVpnService.state="idle";IranVpnService.exitLocation=null;IranVpnService.latencyMs=-1;
   }
   System.out.println("PASS screenshot rendering of Atlas connected, starting and idle");
  }
