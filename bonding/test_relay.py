@@ -86,7 +86,7 @@ async def fixture(directory):
     temp=directory/"ports.tmp";temp.write_text(f"{relay_port} {proxy_port}\n");temp.rename(directory/"ports")
     async with listener,proxy,echo_listener,origin:await asyncio.gather(listener.serve_forever(),proxy.serve_forever(),echo_listener.serve_forever())
 
-async def test(directory,count=2):
+async def test(directory,count=2,fast=False):
     directory=pathlib.Path(directory)
     async def dial(h,p):
         assert h=="example.test" and p==443
@@ -100,11 +100,11 @@ async def test(directory,count=2):
     async def lane(i,sid,token=TOKEN):
         ws=await connect(f"wss://relay.test:{port}"+PATH,host="127.0.0.1",port=port,ssl=client,server_hostname="relay.test",compression=None)
         r,w=Reader(ws),Writer(ws)
-        h=b"example.test";hello=MAGIC+token+sid+bytes([i,len(h)]) if count==2 else b"IPB3"+token+sid+bytes([i,count,len(h)]);w.write(hello+h+struct.pack("!H",443));await w.drain()
+        h=b"example.test";hello=(b"IPB4"+token+sid+bytes([i,count,len(h)])) if fast else MAGIC+token+sid+bytes([i,len(h)]) if count==2 else b"IPB3"+token+sid+bytes([i,count,len(h)]);w.write(hello+h+struct.pack("!H",443));await w.drain()
         return r,w
     sid=os.urandom(16);paths=await asyncio.gather(*(lane(i,sid) for i in range(count)))
     assert all(v==b"\x00" for v in await asyncio.gather(*(exact(path[0],1,5) for path in paths)))
-    data=os.urandom(1024*1024);chunks=[(i,data[i:i+CHUNK]) for i in range(0,len(data),CHUNK)]
+    size=8*1024*1024 if fast else 1024*1024; frame_size=32768 if fast else CHUNK;data=os.urandom(size);chunks=[(i,data[i:i+frame_size]) for i in range(0,len(data),frame_size)]
     async def write(path,frames):
         _,w=path
         for offset,buf in frames:
@@ -127,10 +127,10 @@ async def test(directory,count=2):
         try:await public_dial(h,443,set());raise AssertionError(h)
         except ValueError:pass
     listener.close();echo_listener.close();origin.close();await listener.wait_closed();await echo_listener.wait_closed();await origin.wait_closed()
-    print(f"PASS WSS reverse proxy {count}-path 1 MiB full-duplex ordered echo, all lanes used, auth denial, private/multicast destination rejection")
+    print(f"PASS WSS reverse proxy {count}-path {size//(1024*1024)} MiB full-duplex ordered echo, all lanes used, auth denial, private/multicast destination rejection")
 if __name__=="__main__":
     if len(sys.argv)>2 and sys.argv[1]=="--fixture":asyncio.run(fixture(sys.argv[2]))
     else:
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-keyout",d+"/key.pem","-out",d+"/cert.pem","-days","1","-subj","/CN=relay.test","-addext","subjectAltName=DNS:relay.test"],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-            asyncio.run(test(d));asyncio.run(test(d,5))
+            asyncio.run(test(d));asyncio.run(test(d,5));asyncio.run(test(d,5,True))

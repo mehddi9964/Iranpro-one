@@ -51,17 +51,17 @@ type metrics struct {
  selected [5]string
  pings [5]int64
  tested,total int
- healthy,v3Healthy,activeMax int
+ healthy,v3Healthy,activeMax,fastHealthy int
  flowCounts [6]int
- activePaths atomic.Int64
+ activePaths,fastActive atomic.Int64
 }
 var latest atomic.Pointer[metrics]
 func (s *metrics) set(i int,value string){s.mu.Lock();s.lanes[i]=value;s.mu.Unlock()}
 func Status()string{
  s:=latest.Load();if s==nil{return "{}"}
- s.mu.Lock();lanes,tags,pings,tested,total,healthy,v3Healthy,activeMax:=s.lanes,s.selected,s.pings,s.tested,s.total,s.healthy,s.v3Healthy,s.activeMax;s.mu.Unlock()
- b,_:=json.Marshal(struct{Lanes [5]string `json:"lanes"`; Tags [5]string `json:"tags"`; Pings [5]int64 `json:"pings"`; Tested,Total,Healthy,V3Healthy,ActiveMax int; Up,Down [5]uint64; Active,Failures,Fallback,ActivePaths int64}{
- lanes,tags,pings,tested,total,healthy,v3Healthy,activeMax,[5]uint64{s.up[0].Load(),s.up[1].Load(),s.up[2].Load(),s.up[3].Load(),s.up[4].Load()},[5]uint64{s.down[0].Load(),s.down[1].Load(),s.down[2].Load(),s.down[3].Load(),s.down[4].Load()},s.active.Load(),s.failures.Load(),s.fallback.Load(),s.activePaths.Load()})
+ s.mu.Lock();lanes,tags,pings,tested,total,healthy,v3Healthy,activeMax,fastHealthy:=s.lanes,s.selected,s.pings,s.tested,s.total,s.healthy,s.v3Healthy,s.activeMax,s.fastHealthy;s.mu.Unlock()
+ b,_:=json.Marshal(struct{Lanes [5]string `json:"lanes"`; Tags [5]string `json:"tags"`; Pings [5]int64 `json:"pings"`; Tested,Total,Healthy,V3Healthy,ActiveMax,FastHealthy int; Up,Down [5]uint64; Active,Failures,Fallback,ActivePaths,FastActive int64}{
+ lanes,tags,pings,tested,total,healthy,v3Healthy,activeMax,fastHealthy,[5]uint64{s.up[0].Load(),s.up[1].Load(),s.up[2].Load(),s.up[3].Load(),s.up[4].Load()},[5]uint64{s.down[0].Load(),s.down[1].Load(),s.down[2].Load(),s.down[3].Load(),s.down[4].Load()},s.active.Load(),s.failures.Load(),s.fallback.Load(),s.activePaths.Load(),s.fastActive.Load()})
  return string(b)
 }
 type Outbound struct {
@@ -87,13 +87,15 @@ type Outbound struct {
  maxPaths int
  laneMu sync.Mutex
  lanesInUse int
+ fastFlows int
 }
 func RegisterOutbound(registry *outbound.Registry){outbound.Register[Options](registry,Type,NewOutbound)}
 var hostRE=regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,251}[A-Za-z0-9]$`)
 var destRE=regexp.MustCompile(`^[A-Za-z0-9.:-]{1,253}$`)
-type routeScore struct{index int;ms int64;v3 bool}
+type routeScore struct{index int;ms int64;v3,fast bool}
 type routeSelection struct{good []routeScore}
 func v3Count(good []routeScore)int{n:=0;for _,r:=range good{if r.v3{n++}};return n}
+func fastCount(good []routeScore)int{n:=0;for _,r:=range good{if r.fast{n++}};return n}
 func enough(good []routeScore,want int)bool{if want==2{return len(good)>=2};return v3Count(good)>=want}
 func chosen(good []routeScore,want int)[]routeScore{
  if want>2{v:=make([]routeScore,0,len(good));for _,r:=range good{if r.v3{v=append(v,r)}};if len(v)>=3{return v[:min(len(v),want)]}}
@@ -149,15 +151,15 @@ func (o *Outbound) scan(){
   end:=min(start+batch,len(ordering));ch:=make(chan routeScore,end-start)
   for _,i:=range ordering[start:end]{go func(){
    ctx,cancel:=context.WithTimeout(o.ctx,5*time.Second);defer cancel()
-   began:=time.Now();ws,v3,e:=dialWSS(ctx,o.host,o.port,o.candidates[i].DialContext,roots,func(string){})
+   began:=time.Now();ws,v3,fast,e:=dialWSS(ctx,o.host,o.port,o.candidates[i].DialContext,roots,func(string){})
    ms:=int64(-1);if e==nil{ms=max(1,time.Since(began).Milliseconds());_ = ws.CloseNow()}
-   ch<-routeScore{i,ms,v3}
+   ch<-routeScore{i,ms,v3,fast}
   }()}
   for range end-start{
    r:=<-ch;o.stats.mu.Lock();o.stats.tested++;o.stats.mu.Unlock()
    if r.ms<0{continue}
    good=append(good,r)
-   sort.SliceStable(good,func(i,j int)bool{if o.maxPaths>2&&good[i].v3!=good[j].v3{return good[i].v3};return good[i].ms<good[j].ms})
+   sort.SliceStable(good,func(i,j int)bool{if good[i].fast!=good[j].fast{return good[i].fast};if o.maxPaths>2&&good[i].v3!=good[j].v3{return good[i].v3};return good[i].ms<good[j].ms})
    if len(good)>o.maxPaths{good=good[:o.maxPaths]}
    o.selection.Store(&routeSelection{good:append([]routeScore(nil),good...)})
    if enough(good,o.maxPaths){o.firstReady.Do(func(){close(o.firstScan)})}
@@ -165,7 +167,7 @@ func (o *Outbound) scan(){
  }
  o.selection.Store(&routeSelection{good:append([]routeScore(nil),good...)})
  o.stats.mu.Lock()
- o.stats.healthy=len(good);o.stats.v3Healthy=v3Count(good);o.stats.selected=[5]string{};o.stats.pings=[5]int64{-1,-1,-1,-1,-1};o.stats.lanes=[5]string{}
+ o.stats.healthy=len(good);o.stats.v3Healthy=v3Count(good);o.stats.fastHealthy=fastCount(good);o.stats.selected=[5]string{};o.stats.pings=[5]int64{-1,-1,-1,-1,-1};o.stats.lanes=[5]string{}
  for i,r:=range good{o.stats.selected[i]=o.tags[r.index];o.stats.pings[i]=r.ms;o.stats.lanes[i]="ready"}
  if len(good)==1{o.stats.lanes[1]="only-one"}
  if len(good)==0{o.stats.lanes=[5]string{"unavailable","unavailable"}}
@@ -184,17 +186,23 @@ func (o *Outbound) DialContext(ctx context.Context,network string,destination M.
  sel:=o.selection.Load();if sel==nil||len(sel.good)<2||time.Now().UnixNano()<o.retries.Load(){return fallback()}
  select{case o.permits<-struct{}{}:default:return fallback()}
  flow,cancel:=context.WithCancel(o.ctx)
- routes:=chosen(sel.good,o.maxPaths);count:=len(routes)
+ routes:=chosen(sel.good,o.maxPaths);count:=len(routes);fast:=fastCount(routes)==count
  // Cap live lane sockets across all flows; reduce the number of paths under load.
- o.laneMu.Lock();count=min(count,24-o.lanesInUse);if count<2{o.laneMu.Unlock();cancel();<-o.permits;return fallback()};o.lanesInUse+=count;o.laneMu.Unlock()
- release:=func(){o.laneMu.Lock();o.lanesInUse-=count;o.laneMu.Unlock();<-o.permits}
+ o.laneMu.Lock();if o.fastFlows>=4{fast=false};budget:=24;if fast{budget=40};count=min(count,budget-o.lanesInUse);if count<2{o.laneMu.Unlock();cancel();<-o.permits;return fallback()};o.lanesInUse+=count;if fast{o.fastFlows++};o.laneMu.Unlock()
+ release:=func(){o.laneMu.Lock();o.lanesInUse-=count;if fast{o.fastFlows--};o.laneMu.Unlock();<-o.permits}
  dialers:=make([]dialFunc,count)
  for i,r:=range routes[:count]{dialers[i]=o.candidates[r.index].DialContext}
  roots:=adapter.RootPoolFromContext(o.ctx)
- lanes,e:=dialLanes(ctx,flow,o.host,o.port,o.token,destination,dialers,roots,o.stats)
+ began:=time.Now();lanes,e:=dialLanes(ctx,flow,o.host,o.port,o.token,destination,dialers,roots,o.stats,fast)
+ // A busy or older relay can reject fast mode. Retry the compatible protocol once
+ // for a quick rejection, rather than dropping the whole connection.
+ if e!=nil&&fast&&ctx.Err()==nil&&time.Since(began)<4*time.Second{
+  o.laneMu.Lock();o.fastFlows--;fast=false;o.laneMu.Unlock()
+  lanes,e=dialLanes(ctx,flow,o.host,o.port,o.token,destination,dialers,roots,o.stats,false)
+ }
  if e!=nil{cancel();release();o.stats.failures.Add(1);o.retries.Store(time.Now().Add(20*time.Second).UnixNano());select{case o.scanNow<-struct{}{}:default:};if ctx.Err()!=nil{return nil,ctx.Err()};return fallback()}
- o.stats.active.Add(1);o.stats.activePaths.Add(int64(count));o.stats.mu.Lock();o.stats.flowCounts[count]++;o.stats.activeMax=max(o.stats.activeMax,count);o.stats.mu.Unlock()
- return newBondedConn(flow,cancel,lanes,&o.stats.counters,func(){o.stats.active.Add(-1);o.stats.activePaths.Add(-int64(count));o.stats.mu.Lock();o.stats.flowCounts[count]--;for n:=5;n>=0;n--{if n==0||o.stats.flowCounts[n]>0{o.stats.activeMax=n;break}};o.stats.mu.Unlock();release()}),nil
+ o.stats.active.Add(1);o.stats.activePaths.Add(int64(count));if fast{o.stats.fastActive.Add(1)};o.stats.mu.Lock();o.stats.flowCounts[count]++;o.stats.activeMax=max(o.stats.activeMax,count);o.stats.mu.Unlock()
+ return newBondedConn(flow,cancel,lanes,&o.stats.counters,func(){o.stats.active.Add(-1);o.stats.activePaths.Add(-int64(count));if fast{o.stats.fastActive.Add(-1)};o.stats.mu.Lock();o.stats.flowCounts[count]--;for n:=5;n>=0;n--{if n==0||o.stats.flowCounts[n]>0{o.stats.activeMax=n;break}};o.stats.mu.Unlock();release()},fast),nil
 }
 type result struct {i int;c net.Conn;e error}
 func tlsStage(e error)string{
@@ -214,7 +222,7 @@ func routeStage(e error)string{
  var n net.Error;if errors.As(e,&n)&&n.Timeout(){return "route-timeout"}
  return "route-dial"
 }
-func dialLanes(ctx,flow context.Context,host string,port uint16,token []byte,dest M.Socksaddr,dialers []dialFunc,roots *x509.CertPool,stats *metrics)([]net.Conn,error){
+func dialLanes(ctx,flow context.Context,host string,port uint16,token []byte,dest M.Socksaddr,dialers []dialFunc,roots *x509.CertPool,stats *metrics,fast bool)([]net.Conn,error){
  lanes:=make([]net.Conn,len(dialers))
  target:=dest.AddrString();if !destRE.MatchString(target){return lanes,errors.New("invalid destination")}
  var id [16]byte;if _,e:=rand.Read(id[:]);e!=nil{return lanes,e}
@@ -223,7 +231,7 @@ func dialLanes(ctx,flow context.Context,host string,port uint16,token []byte,des
  for i:=range dialers{idx:=i;go func(){
   // Each underlying outbound receives separate metadata instead of sharing the flow state.
   laneCtx,_:=adapter.ExtendContext(handshake)
-  c,e:=openLane(laneCtx,flow,host,port,token,id,idx,len(dialers),target,dest.Port,dialers[idx],roots,stats)
+  c,e:=openLane(laneCtx,flow,host,port,token,id,idx,len(dialers),fast,target,dest.Port,dialers[idx],roots,stats)
   ch<-result{idx,c,e}
  }()}
  var first error
@@ -231,7 +239,7 @@ func dialLanes(ctx,flow context.Context,host string,port uint16,token []byte,des
  if first!=nil{for _,c:=range lanes{if c!=nil{_ = c.Close()}};return nil,first}
  return lanes,nil
 }
-func dialWSS(ctx context.Context,host string,port uint16,dial dialFunc,roots *x509.CertPool,set func(string))(*websocket.Conn,bool,error){
+func dialWSS(ctx context.Context,host string,port uint16,dial dialFunc,roots *x509.CertPool,set func(string))(*websocket.Conn,bool,bool,error){
  addr:=net.JoinHostPort(host,strconv.Itoa(int(port)))
  u:=url.URL{Scheme:"wss",Host:addr,Path:path}
  var stage atomic.Value;stage.Store("route-dial")
@@ -267,19 +275,20 @@ func dialWSS(ctx context.Context,host string,port uint16,dial dialFunc,roots *x5
  defer transport.CloseIdleConnections()
  client:=&http.Client{Transport:transport,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
  ws,response,e:=websocket.Dial(ctx,u.String(),&websocket.DialOptions{HTTPClient:client,CompressionMode:websocket.CompressionDisabled})
- if e!=nil{if response!=nil{set(fmt.Sprintf("http-%d",response.StatusCode))}else if ctx.Err()!=nil&&stage.Load().(string)=="route-dial"{set(routeStage(ctx.Err()))}else{set(stage.Load().(string))};return nil,false,e}
- return ws,response!=nil&&response.Header.Get("X-IranPro-Bonding")=="3",nil
+ if e!=nil{if response!=nil{set(fmt.Sprintf("http-%d",response.StatusCode))}else if ctx.Err()!=nil&&stage.Load().(string)=="route-dial"{set(routeStage(ctx.Err()))}else{set(stage.Load().(string))};return nil,false,false,e}
+ return ws,response!=nil&&response.Header.Get("X-IranPro-Bonding")=="3",response!=nil&&response.Header.Get("X-IranPro-Fast")=="4",nil
 }
-func openLane(ctx,flow context.Context,host string,port uint16,token []byte,id [16]byte,index,count int,target string,targetPort uint16,dial dialFunc,roots *x509.CertPool,stats *metrics)(net.Conn,error){
+func openLane(ctx,flow context.Context,host string,port uint16,token []byte,id [16]byte,index,count int,fast bool,target string,targetPort uint16,dial dialFunc,roots *x509.CertPool,stats *metrics)(net.Conn,error){
  stats.set(index,"dialing")
- ws,_,e:=dialWSS(ctx,host,port,dial,roots,func(stage string){stats.set(index,stage)})
+ ws,_,fastOK,e:=dialWSS(ctx,host,port,dial,roots,func(stage string){stats.set(index,stage)})
  if e!=nil{return nil,e}
+ if fast&&!fastOK{_ = ws.CloseNow();return nil,errors.New("fast protocol not advertised by relay")}
  ws.SetReadLimit(65536)
  conn:=websocket.NetConn(flow,ws,websocket.MessageBinary)
  ok:=false;defer func(){if !ok{_ = ws.CloseNow()}}()
  deadline,_:=ctx.Deadline();_ = conn.SetDeadline(deadline)
  stop:=context.AfterFunc(ctx,func(){_ = ws.CloseNow()});defer stop()
- hello:=make([]byte,0,56+len(target));if count>2{hello=append(hello,[]byte("IPB3")...)}else{hello=append(hello,[]byte("IPB2")...)};hello=append(hello,token...);hello=append(hello,id[:]...);hello=append(hello,byte(index));if count>2{hello=append(hello,byte(count))};hello=append(hello,byte(len(target)));hello=append(hello,[]byte(target)...);hello=binary.BigEndian.AppendUint16(hello,targetPort)
+ hello:=make([]byte,0,56+len(target));if fast{hello=append(hello,[]byte("IPB4")...)}else if count>2{hello=append(hello,[]byte("IPB3")...)}else{hello=append(hello,[]byte("IPB2")...)};hello=append(hello,token...);hello=append(hello,id[:]...);hello=append(hello,byte(index));if fast||count>2{hello=append(hello,byte(count))};hello=append(hello,byte(len(target)));hello=append(hello,[]byte(target)...);hello=binary.BigEndian.AppendUint16(hello,targetPort)
  if e=fullWrite(conn,hello);e!=nil{stats.set(index,"relay-io");return nil,e}
  var ack [1]byte;if _,e=io.ReadFull(conn,ack[:]);e!=nil{stats.set(index,"relay-timeout");return nil,e}
  if ack[0]!=0{stats.set(index,fmt.Sprintf("relay-%d",ack[0]));return nil,errors.New("relay rejected")}

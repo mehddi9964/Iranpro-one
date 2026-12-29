@@ -31,7 +31,7 @@ final class BondClient implements Closeable {
  final AtomicLong tested=new AtomicLong(),total=new AtomicLong();
  final AtomicReferenceArray<String> laneTags=new AtomicReferenceArray<>(new String[]{"","","","",""});
  final AtomicLongArray pings=new AtomicLongArray(new long[]{-1,-1,-1,-1,-1});
- final AtomicLong activePaths=new AtomicLong(),activeMax=new AtomicLong(),healthy=new AtomicLong(),v3Healthy=new AtomicLong();
+ final AtomicLong activePaths=new AtomicLong(),activeMax=new AtomicLong(),healthy=new AtomicLong(),v3Healthy=new AtomicLong(),fastHealthy=new AtomicLong(),fastActive=new AtomicLong();
  final AtomicLong paired=new AtomicLong(),failures=new AtomicLong(),fallback=new AtomicLong();
  final AtomicReferenceArray<String> laneStatus=new AtomicReferenceArray<>(new String[]{"آماده","آماده","آماده","آماده","آماده"});
  BondClient(Config c,int[] n,int selected){config=c;nodes=n.clone();this.selected=selected;}
@@ -46,7 +46,7 @@ final class BondClient implements Closeable {
  void refresh(){
   try{
    JSONObject s=new JSONObject(Libbox.iranProBondStatus());
-   paired.set(s.optLong("Active"));activePaths.set(s.optLong("ActivePaths"));activeMax.set(s.optLong("ActiveMax"));healthy.set(s.optLong("Healthy"));v3Healthy.set(s.optLong("V3Healthy"));failures.set(s.optLong("Failures"));fallback.set(s.optLong("Fallback"));
+   paired.set(s.optLong("Active"));activePaths.set(s.optLong("ActivePaths"));activeMax.set(s.optLong("ActiveMax"));healthy.set(s.optLong("Healthy"));v3Healthy.set(s.optLong("V3Healthy"));fastHealthy.set(s.optLong("FastHealthy"));fastActive.set(s.optLong("FastActive"));failures.set(s.optLong("Failures"));fallback.set(s.optLong("Fallback"));
    tested.set(s.optLong("Tested"));total.set(s.optLong("Total"));JSONArray names=s.optJSONArray("tags"),ping=s.optJSONArray("pings");if(names!=null&&ping!=null)for(int i=0;i<5;i++){laneTags.set(i,names.optString(i));pings.set(i,ping.optLong(i,-1));}
    JSONArray lanes=s.optJSONArray("lanes"),u=s.optJSONArray("Up"),d=s.optJSONArray("Down");
    if(lanes!=null&&u!=null&&d!=null)for(int i=0;i<5;i++){laneStatus.set(i,translate(lanes.optString(i)));up.set(i,u.optLong(i));down.set(i,d.optLong(i));}

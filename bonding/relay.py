@@ -11,6 +11,9 @@ IDLE=120
 PORTS={80,443}
 MAGIC=b"IPB2"
 MAGIC3=b"IPB3"
+MAGIC4=b"IPB4"
+FAST_CHUNK=32768
+FAST_WINDOW=8*1024*1024
 MAX_PATHS=5
 LOG=logging.getLogger("bond")
 _LOG_TIMES={}
@@ -24,8 +27,13 @@ async def reject(writer,code,reason):
     with contextlib.suppress(Exception):
         writer.write(bytes([code]));await writer.drain()
 
+async def within(awaitable,timeout=IDLE):
+    if hasattr(asyncio,"timeout"):
+        async with asyncio.timeout(timeout):return await awaitable
+    return await asyncio.wait_for(awaitable,timeout)
+
 async def exact(reader,n,timeout=IDLE):
-    return await asyncio.wait_for(reader.readexactly(n),timeout)
+    return await within(reader.readexactly(n),timeout)
 
 async def close(writer):
     writer.close()
@@ -50,52 +58,56 @@ async def public_dial(host,port,blocked):
     raise OSError("destination unavailable")
 
 class Reorder:
-    def __init__(self,writer,count=2):
-        self.count=count; self.writer=writer; self.next=0; self.pending={}; self.bytes=0; self.ends=0; self.end=None; self.lock=asyncio.Lock()
+    def __init__(self,writer,count=2,window=WINDOW):
+        self.count=count; self.window=window; self.writer=writer; self.next=0; self.pending={}; self.bytes=0; self.ends=0; self.end=None; self.lock=asyncio.Lock()
     async def accept(self,seq,data):
         async with self.lock:
             if not data:
                 if self.end is not None and self.end!=seq: raise ValueError("end mismatch")
                 self.end=seq; self.ends+=1
-                if seq<self.next or seq-self.next>WINDOW: raise ValueError("invalid end")
+                if seq<self.next or seq-self.next>self.window: raise ValueError("invalid end")
             else:
-                if seq<self.next or seq-self.next>WINDOW or seq in self.pending or self.bytes+len(data)>WINDOW: raise ValueError("window")
+                if seq<self.next or seq-self.next>self.window or seq in self.pending or self.bytes+len(data)>self.window: raise ValueError("window")
                 if self.end is not None and seq+len(data)>self.end: raise ValueError("data after end")
                 self.pending[seq]=data; self.bytes+=len(data)
                 while self.next in self.pending:
                     buf=self.pending.pop(self.next); self.bytes-=len(buf); self.next+=len(buf)
                     self.writer.write(buf)
-                    await asyncio.wait_for(self.writer.drain(),IDLE)
+                    await within(self.writer.drain())
             if self.ends==self.count:
                 if self.next!=self.end or self.pending: raise ValueError("missing bytes")
                 if self.writer.can_write_eof(): self.writer.write_eof(); await self.writer.drain()
 
-async def relay(lanes,dest):
+async def relay(lanes,dest,fast=False):
     dr,dw=dest
     queues=[asyncio.Queue(maxsize=12) for _ in lanes]
-    reorder=Reorder(dw,len(lanes))
+    frame_size=FAST_CHUNK if fast else CHUNK
+    reorder=Reorder(dw,len(lanes),FAST_WINDOW if fast else WINDOW)
     ready=asyncio.Queue(maxsize=len(lanes))
     for i in range(len(lanes)):ready.put_nowait(i)
+    pending={};progress=asyncio.Event()
     async def source():
         seq=0; index=0
         while True:
-            data=await asyncio.wait_for(dr.read(CHUNK),IDLE)
+            data=await within(dr.read(frame_size))
             if not data:
                 for queue in queues: await queue.put((seq,b""))
                 return
-            index=await ready.get()
+            while fast and pending and seq-min(pending.values())>=FAST_WINDOW//2:
+                progress.clear();await progress.wait()
+            index=await ready.get();pending[index]=seq
             await queues[index].put((seq,data));seq+=len(data)
     async def send(writer,queue,index):
         while True:
             seq,data=await queue.get()
             writer.write(HEADER.pack(seq,len(data))+data)
-            await asyncio.wait_for(writer.drain(),IDLE)
+            await within(writer.drain())
             if not data:return
-            ready.put_nowait(index)
+            pending.pop(index,None);progress.set();ready.put_nowait(index)
     async def recv(reader):
         while True:
             seq,n=HEADER.unpack(await exact(reader,HEADER.size))
-            if n>CHUNK:raise ValueError("frame length")
+            if n>frame_size:raise ValueError("frame length")
             data=await exact(reader,n) if n else b""
             await reorder.accept(seq,data)
             if not n:return
@@ -112,13 +124,14 @@ class Flow:
     host:str
     port:int
     count:int=2
+    fast:bool=False
     lanes:dict=field(default_factory=dict)
     ready:asyncio.Event=field(default_factory=asyncio.Event)
     done:asyncio.Event=field(default_factory=asyncio.Event)
 
 class Server:
     def __init__(self,token,blocked=(),dial=None,max_flows=MAX_FLOWS):
-        self.token=token;self.blocked=set(blocked);self.flows={};self.dial=dial or (lambda h,p:public_dial(h,p,self.blocked));self.max_flows=max_flows;self.clients=0
+        self.token=token;self.blocked=set(blocked);self.flows={};self.dial=dial or (lambda h,p:public_dial(h,p,self.blocked));self.max_flows=max_flows;self.clients=0;self.fast_flows=0
     async def handle(self,r,w):
         flow=None; sid=None; owner=False; joined=False
         if self.clients>=min(self.max_flows*MAX_PATHS+8,48):
@@ -126,11 +139,11 @@ class Server:
         self.clients+=1
         try:
             magic=await exact(r,4,8)
-            if magic not in (MAGIC,MAGIC3):await reject(w,5,"protocol");return
+            if magic not in (MAGIC,MAGIC3,MAGIC4):await reject(w,5,"protocol");return
             if not hmac.compare_digest(await exact(r,32,8),self.token):await reject(w,1,"authentication");return
             sid=await exact(r,16,8)
             lane=(await exact(r,1,8))[0]
-            count=(await exact(r,1,8))[0] if magic==MAGIC3 else 2
+            count=(await exact(r,1,8))[0] if magic in (MAGIC3,MAGIC4) else 2
             n=(await exact(r,1,8))[0]
             if not 2<=count<=MAX_PATHS or lane>=count or not n:return
             host=(await exact(r,n,8)).decode("ascii");port=struct.unpack("!H",await exact(r,2,8))[0]
@@ -138,8 +151,11 @@ class Server:
             flow=self.flows.get(sid)
             if flow is None:
                 if len(self.flows)>=self.max_flows:await reject(w,2,"capacity");return
-                flow=Flow(host,port,count);self.flows[sid]=flow;owner=True
-            if flow.host!=host or flow.port!=port or flow.count!=count or lane in flow.lanes:return
+                if magic==MAGIC4 and self.fast_flows>=4:await reject(w,2,"fast capacity");return
+                flow=Flow(host,port,count,magic==MAGIC4);
+                if flow.fast:self.fast_flows+=1
+                self.flows[sid]=flow;owner=True
+            if flow.host!=host or flow.port!=port or flow.count!=count or flow.fast!=(magic==MAGIC4) or lane in flow.lanes:return
             flow.lanes[lane]=(r,w);joined=True
             if len(flow.lanes)==flow.count:flow.ready.set()
             if owner:
@@ -154,7 +170,7 @@ class Server:
                     try:
                         for _,writer in flow.lanes.values():writer.write(b"\x00")
                         await asyncio.gather(*(writer.drain() for _,writer in flow.lanes.values()))
-                        await relay(list(flow.lanes.values()),dest)
+                        await relay(list(flow.lanes.values()),dest,flow.fast)
                     finally: await close(dest[1])
                 finally:flow.done.set()
             else: await flow.done.wait()
@@ -163,7 +179,9 @@ class Server:
         finally:
             if owner and flow:
                 flow.done.set()
-                if self.flows.get(sid) is flow:self.flows.pop(sid,None)
+                if self.flows.get(sid) is flow:
+                    self.flows.pop(sid,None)
+                    if flow.fast:self.fast_flows-=1
                 for _,writer in flow.lanes.values():writer.close()
             self.clients-=1
             await close(w)
@@ -184,6 +202,6 @@ async def main():
     from ws_transport import serve_bond
     server=Server(token,a.blocked,max_flows=a.max_flows)
     listener=await serve_bond(server,a.listen,a.port,ctx)
-    print("IranPro Bond relay 0.3 WSS origin ready (v2 + v3)",flush=True)
+    print("IranPro Bond relay 0.4 WSS origin ready (v2 + v3 + v4)",flush=True)
     async with listener:await listener.serve_forever()
 if __name__=="__main__":asyncio.run(main())
