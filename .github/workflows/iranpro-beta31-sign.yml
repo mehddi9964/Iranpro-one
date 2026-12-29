@@ -1,0 +1,59 @@
+name: Publish tested Beta 31 ARM64
+on:
+  push:
+    branches: [beta31-rust-core]
+    paths: ['.github/workflows/iranpro-beta31-sign.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Confirm exact tested artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/mehddi9964/Iranpro-one/actions/artifacts/18141107702 --jq '.digest' | grep -Fx 'sha256:56290fba30d288fd0f9ee5762a47324828d350552ec889c194a44f8f5a9f4dfd'
+          gh api repos/mehddi9964/Iranpro-one/actions/artifacts/18141107702 --jq '.workflow_run.head_sha' | grep -Fx '6d386d88f27f2811bc8cc7fbad32483a5149ff5b'
+      - uses: actions/download-artifact@v4
+        with:
+          name: beta31-tested-unsigned-apk
+          run-id: 52511236816
+          repository: mehddi9964/Iranpro-one
+          github-token: ${{ github.token }}
+          path: tested
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Sign and validate exact certificate
+        env:
+          KEYSTORE_B64: ${{ secrets.IRANPRO_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          tools="$sdk/build-tools/34.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" 'build-tools;34.0.0'; fi
+          apk=tested/app-debug.apk
+          test -s "$apk"
+          for lib in libbox.so libiranpro_mobile.so libflutter.so libapp.so; do unzip -p "$apk" "lib/arm64-v8a/$lib" >/dev/null; done
+          test -n "$KEYSTORE_B64"
+          umask 077
+          key="$RUNNER_TEMP/iranpro-signing.jks"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$key"
+          out=IranPro-One-Beta31-arm64-v8a.apk
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$out" "$apk"
+          "$tools/apksigner" verify --print-certs "$out" | tee /tmp/iranpro-cert.txt
+          grep -qi 'certificate SHA-256 digest: dd1eb1bbbc5fc78bee31805ad741152a759da032f4829df8372ed457507e20b2' /tmp/iranpro-cert.txt
+          "$tools/aapt" dump badging "$out" | grep -F "package: name='ir.pro.iranpro.beta' versionCode='41'"
+          sha256sum "$out" > "$out.sha256"
+      - name: Publish tested signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create iranpro-beta31 --repo mehddi9964/Iranpro-one IranPro-One-Beta31-arm64-v8a.apk IranPro-One-Beta31-arm64-v8a.apk.sha256 --target 6d386d88f27f2811bc8cc7fbad32483a5149ff5b --latest=false --prerelease --title "IranPro One Beta 31 ARM64" --notes "Tested build 52511236816, original certificate verified. IranPro Core 1.0-alpha.1 Rust connection controller and Smart Ping: adjusts the cap for new bonded flows; Go/sing-box remains the protocol/TUN data plane. Flutter pilot UI; physical device and Cloudflare validation pending."
+          gh release view iranpro-beta31 --repo mehddi9964/Iranpro-one --json url,assets
