@@ -22,11 +22,11 @@ final class ProfileStore {
   JSONObject root=Profiles.obj("profiles",arr,"source",source,"selected",selected,"upload",q.upload,"download",q.download,"total",q.total,"expire",q.expire,"updated",q.updated);
   saveBook(c,root);
  }
- static void saveBook(Context c,JSONObject root)throws Exception{
+ static synchronized void saveBook(Context c,JSONObject root)throws Exception{
   Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());byte[] ct=cipher.doFinal(root.toString().getBytes(StandardCharsets.UTF_8));
   if(!c.getSharedPreferences("secure",0).edit().putString("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)).putString("data",Base64.encodeToString(ct,Base64.NO_WRAP)).commit())throw new IllegalStateException("Save failed");
  }
- static JSONObject load(Context c)throws Exception{
+ static synchronized JSONObject load(Context c)throws Exception{
   String data=c.getSharedPreferences("secure",0).getString("data",null);if(data==null)return null;String iv=c.getSharedPreferences("secure",0).getString("iv","");
   Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(iv,Base64.DEFAULT)));return new JSONObject(new String(cipher.doFinal(Base64.decode(data,Base64.DEFAULT)),StandardCharsets.UTF_8));
  }
@@ -43,3 +43,4 @@ final class ProfileStore {
  }
  static void clear(Context c){c.getSharedPreferences("secure",0).edit().clear().apply();}
 }
+

@@ -43,6 +43,8 @@ final class AccountBook {
   if(a!=null){id=a.getString("id");if(name.isEmpty())name=a.optString("name");if("unknown".equals(tier))tier=a.optString("tier","unknown");if(order.isEmpty())order=a.optString("order");}
   else {if(accounts().length()>=20)throw new IllegalStateException("Account limit");id=UUID.randomUUID().toString();}
   if(name.isEmpty())name=tierLabel(tier)+" "+(accounts().length()+1);
+  long expiry=snapshot.optLong("expire",-1);
+  snapshot.put("validityStart",SubscriptionMonitor.baseline(a==null?0:a.optLong("validityStart",0),a==null?-1:a.optLong("expire",-1),expiry,System.currentTimeMillis()/1000));
   snapshot.put("id",id).put("name",name).put("tier",tier(tier)).put("order",order);
   boolean replaced=false;for(int i=0;i<accounts().length();i++){if(id.equals(accounts().getJSONObject(i).optString("id"))){accounts().put(i,snapshot);replaced=true;break;}}
   if(!replaced)accounts().put(snapshot);if(activate||active()==null)root.put("active",id);return id;
@@ -50,3 +52,4 @@ final class AccountBook {
  void select(String id)throws Exception{if(find(id)==null)throw new IllegalArgumentException("Account not found");root.put("active",id);}
  void remove(String id)throws Exception{for(int i=0;i<accounts().length();i++)if(id.equals(accounts().getJSONObject(i).optString("id"))){accounts().remove(i);break;}if(active()==null)root.put("active",accounts().length()==0?"":accounts().getJSONObject(0).getString("id"));}
 }
+

@@ -7,8 +7,7 @@ import android.os.SystemClock;
 import android.view.View;
 import java.util.ArrayList;
 
-/** Network Atlas: symbolic dotted globe, animated link, and verified-state shield.
- * The illustrated route is decorative, not a geolocation or traffic measurement. */
+/** Animated globe. The great-circle arc is geographic, not a measured network hop trace. */
 final class ConnectionOrb extends View {
  static final int BLUE=0xff287dff,CYAN=0xffa0e9c3,DEEP=0xff051228,GREY=0xff55759d;
  private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -47,44 +46,52 @@ final class ConnectionOrb extends View {
  private static int alpha(int c,int a){return (c&0xffffff)|(Math.max(0,Math.min(255,a))<<24);}
  private void ring(Canvas c,float x,float y,float r,int color,float width){stroke(color,width);c.drawCircle(x,y,r,p);}
  @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);if(visibility==VISIBLE)invalidate();}
+ private ExitLocation location;
+ private static final float[] IRAN=vector(32.4,53.7);
+ void location(ExitLocation value){if(location!=value){location=value;invalidate();}}
+ static float[] vector(double lat,double lon){double a=Math.toRadians(lat),b=Math.toRadians(lon);return new float[]{(float)(Math.cos(a)*Math.sin(b)),(float)Math.sin(a),(float)(Math.cos(a)*Math.cos(b))};}
+ static float dot(float[] a,float[] b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+ static float[] norm(float[] a){float n=(float)Math.sqrt(dot(a,a));if(n<.00001f)return new float[]{0,0,1};return new float[]{a[0]/n,a[1]/n,a[2]/n};}
+ static float[] cross(float[] a,float[] b){return new float[]{a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]};}
+ static float[] greatCircle(float[] a,float[] b,double t){
+  double angle=Math.acos(Math.max(-1,Math.min(1,dot(a,b)))),sin=Math.sin(angle);
+  if(angle<.00001)return a;
+  if(Math.abs(sin)<.00001){float[] tangent=norm(cross(a,Math.abs(a[1])<.9f?new float[]{0,1,0}:new float[]{1,0,0}));return norm(new float[]{(float)(Math.cos(Math.PI*t)*a[0]+Math.sin(Math.PI*t)*tangent[0]),(float)(Math.cos(Math.PI*t)*a[1]+Math.sin(Math.PI*t)*tangent[1]),(float)(Math.cos(Math.PI*t)*a[2]+Math.sin(Math.PI*t)*tangent[2])});}
+  double x=Math.sin((1-t)*angle)/sin,y=Math.sin(t*angle)/sin;return norm(new float[]{(float)(x*a[0]+y*b[0]),(float)(x*a[1]+y*b[1]),(float)(x*a[2]+y*b[2])});
+ }
+ private static final float[][][] GRID=grid();
+ private static float[][][] grid(){ArrayList<float[][]> rows=new ArrayList<>();for(int lon=-180;lon<180;lon+=30){ArrayList<float[]> row=new ArrayList<>();for(int lat=-90;lat<=90;lat+=4)row.add(vector(lat,lon));rows.add(row.toArray(new float[0][]));}for(int lat=-60;lat<=60;lat+=30){ArrayList<float[]> row=new ArrayList<>();for(int lon=-180;lon<=180;lon+=4)row.add(vector(lat,lon));rows.add(row.toArray(new float[0][]));}return rows.toArray(new float[0][][]);}
+ private void marker(Canvas c,float x,float y,int tint,float pulse){
+  fill(alpha(tint,32));c.drawCircle(x,y,10+pulse*5,p);ring(c,x,y,8,alpha(tint,120),1.2f);fill(tint);c.drawCircle(x,y,4.2f,p);fill(0xffeffaff);c.drawCircle(x,y,2,p);
+ }
  @Override protected void onDraw(Canvas c){
   super.onDraw(c);if(getWidth()<1||getHeight()<1)return;
-  boolean animate=ValueAnimator.areAnimatorsEnabled(),up=verified(state),waiting="starting".equals(state)||"tunnel".equals(state)||"stopping".equals(state),welcome="welcome".equals(state);
-  long now=SystemClock.uptimeMillis();float t=animate?((now%6000)/6000f):.22f,breath=animate?(float)Math.sin(now/1700d):0;
-  int edge=up?0xff83f4d0:waiting?0xff61dfff:state.equals("error")?0xffff7494:0xff468fff;
+  boolean animate=ValueAnimator.areAnimatorsEnabled(),up=verified(state),waiting="starting".equals(state)||"tunnel".equals(state)||"stopping".equals(state);
+  long now=SystemClock.uptimeMillis();float t=animate?(now%3500)/3500f:.3f,breath=animate?(float)Math.sin(now/1700d):0;
+  int edge=up?0xff83e8bc:waiting?0xff61dfff:state.equals("error")?0xffff7494:0xff468fff;
+  float cx=getWidth()/2f,cy=getHeight()/2f,r=Math.min(getWidth(),getHeight())*.40f*press;
   c.save();
-  // Fixed atlas proportions, globe cropping and foreground shield match the approved reference.
-  float scale=Math.min(getWidth()/468f,getHeight()/330f);
-  c.translate((getWidth()-468*scale)/2f,(getHeight()-330*scale)/2f);c.scale(scale,scale);
-  c.clipRect(0,0,468,330);
-  fill(0xff061327);p.setShader(new RadialGradient(234,138,260,new int[]{0xff081a3a,0xff051127,0xff030a15},null,Shader.TileMode.CLAMP));c.drawRect(0,0,468,330,p);
-  final float cx=234,cy=232,r=232;
-  // Horizon glow. The earth is deliberately larger than the card and fades below the shield.
-  fill(0xff000000);p.setShader(new RadialGradient(cx,cy,r+18,new int[]{0x000b4eff,0x000b4eff,0x66216fff,0x000b4eff},new float[]{0,.86f,.94f,1},Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r+18,p);
-  fill(0xff061329);p.setShader(new RadialGradient(cx,cy-50,r*1.25f,new int[]{0xff051027,0xff071b40,0xff051020},new float[]{0,.74f,1},Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);
-  ring(c,cx,cy,r,0x902e80ff,6);ring(c,cx,cy,r,0xff368bff,1.8f);
-  // Fine, gently moving geographical dots. The route is illustrative only.
-  double angle=Math.toRadians(-42+2.6*breath);float cs=(float)Math.cos(angle),sn=(float)Math.sin(angle);
-  for(float[] d:DOTS){float x=d[0]*cs+d[2]*sn,z=d[2]*cs-d[0]*sn;float y=d[1]*.92f-z*.39f;float depth=z*.92f+d[1]*.39f;if(depth<=.015f)continue;
-   float dy=cy-y*(r-4);float fade=Math.max(0,Math.min(1,(313-dy)/75f));if(fade<=0)continue;
-   fill(alpha(0xff279dff,(int)((75+165*depth)*fade)));c.drawCircle(cx+x*(r-4),dy,.52f+1.05f*depth,p);
+  fill(0xff000000);p.setShader(new RadialGradient(cx,cy,r*1.24f,new int[]{0x001d6aff,0x001d6aff,alpha(edge,58),0x001d6aff},new float[]{0,.73f,.84f,1},Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r*1.24f,p);
+  fill(DEEP);p.setShader(new RadialGradient(cx-r*.35f,cy-r*.4f,r*1.65f,new int[]{0xff153e68,0xff0a2347,0xff020b1a},null,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);
+  float[] end=location==null?null:vector(location.lat,location.lon);
+  float[] center=end==null?vector(30,52+3*breath):greatCircle(IRAN,end,.5);
+  float[] right=norm(new float[]{center[2],0,-center[0]}),north=norm(cross(center,right));
+  // Original low-resolution coastline dots; exact endpoints and arc use spherical coordinates.
+  for(float[] d:DOTS){float depth=dot(d,center);if(depth<=.015f)continue;fill(alpha(up?0xff4bceaa:0xff4dafff,(int)(65+155*depth)));c.drawCircle(cx+dot(d,right)*r,cy-dot(d,north)*r,Math.max(.7f,r*(.003f+.004f*depth)),p);}
+  // Precomputed geodesic graticules; no trigonometry/allocation per grid point per frame.
+  stroke(alpha(edge,35),Math.max(.6f,r*.003f));
+  for(float[][] line:GRID){route.reset();boolean start=false;for(float[] q:line){if(dot(q,center)<=0){start=false;continue;}float x=cx+dot(q,right)*r,y=cy-dot(q,north)*r;if(!start)route.moveTo(x,y);else route.lineTo(x,y);start=true;}c.drawPath(route,p);}
+  ring(c,cx,cy,r,alpha(edge,180),Math.max(1.3f,r*.013f));ring(c,cx,cy,r*1.07f,alpha(edge,waiting?130:50),Math.max(1f,r*.006f));
+  if(end!=null){
+   route.reset();for(int i=0;i<=64;i++){float[] q=greatCircle(IRAN,end,i/64d);float x=cx+dot(q,right)*r,y=cy-dot(q,north)*r;if(i==0)route.moveTo(x,y);else route.lineTo(x,y);}
+   stroke(alpha(edge,55),r*.065f);c.drawPath(route,p);stroke(alpha(edge,140),r*.032f);c.drawPath(route,p);stroke(edge,r*.014f);c.drawPath(route,p);
+   measure.setPath(route,false);if(measure.getLength()>0&&(up||waiting))for(int i=0;i<3;i++){measure.getPosTan(measure.getLength()*((t+i/3f)%1),pos,null);fill(0xffe6fff6);c.drawCircle(pos[0],pos[1],Math.max(2.4f,r*.017f),p);}
+   marker(c,cx+dot(end,right)*r,cy-dot(end,north)*r,edge,t);
   }
-  fill(0xff040a15);p.setShader(new LinearGradient(0,220,0,330,new int[]{0x00040a15,0x9b040a15,0xff040a15},new float[]{0,.7f,1},Shader.TileMode.CLAMP));c.drawRect(0,220,468,330,p);
-  route.reset();route.moveTo(132,104);route.cubicTo(191,63,254,71,349,173);measure.setPath(route,false);
-  stroke(alpha(0xff126aff,up?80:waiting?60:26),15);c.drawPath(route,p);stroke(alpha(0xff2aafff,up?155:waiting?110:48),7);c.drawPath(route,p);stroke(alpha(0xff80efff,up?245:waiting?185:80),2.6f);c.drawPath(route,p);
-  if(up||waiting||welcome){for(int i=0;i<2;i++){float phase=(t*(waiting?2:1)+i*.5f)%1;measure.getPosTan(measure.getLength()*phase,pos,null);fill(0x443bc9ff);c.drawCircle(pos[0],pos[1],10,p);fill(0xffd0ffff);c.drawCircle(pos[0],pos[1],3.5f,p);}}
-  for(int i=0;i<2;i++){float x=i==0?132:349,y=i==0?104:173;fill(alpha(0xff35c5ff,up?68:35));c.drawCircle(x,y,15,p);fill(alpha(0xff6ce9ff,up?135:70));c.drawCircle(x,y,8,p);fill(alpha(0xffc7ffff,up?255:125));c.drawCircle(x,y,4.0f,p);}
-  c.translate(234,242);c.scale(press,press);
-  shield.reset();shield.moveTo(0,-80);shield.cubicTo(25,-67,50,-59,73,-53);shield.quadTo(77,-9,63,25);shield.cubicTo(49,51,25,68,0,81);shield.cubicTo(-25,68,-49,51,-63,25);shield.quadTo(-77,-9,-73,-53);shield.cubicTo(-50,-59,-25,-67,0,-80);shield.close();
-  if(up&&animate&&now-changed<1200){float f=(now-changed)/1200f;ring(c,0,0,70+65*f,alpha(edge,(int)(130*(1-f))),2.5f);}
-  stroke(alpha(edge,12),28);c.drawPath(shield,p);stroke(alpha(edge,28),16);c.drawPath(shield,p);stroke(alpha(edge,80+(int)(15*breath)),8);c.drawPath(shield,p);
-  fill(DEEP);p.setShader(new LinearGradient(-60,-65,60,78,new int[]{up?0xff144b4f:0xff113c79,0xff082132,0xff061522},null,Shader.TileMode.CLAMP));c.drawPath(shield,p);
-  stroke(edge,5);p.setShader(new LinearGradient(0,-80,0,81,new int[]{up?0xffc7ffed:0xff8adfff,edge,up?0xff45c9aa:0xff1a68e7},null,Shader.TileMode.CLAMP));c.drawPath(shield,p);
-  stroke(up?0xffb7ffe6:0xffb8e4ff,5.4f);
-  if(waiting){rect.set(-23,-48,23,-2);c.drawArc(rect,t*1440,260,false,p);}
-  else if(state.equals("error")){c.drawLine(0,-45,0,-21,p);fill(0xffffa7b6);c.drawCircle(0,-10,3,p);}
-  else{rect.set(-22,-47,22,-3);c.drawArc(rect,-48,276,false,p);c.drawLine(0,-53,0,-28,p);}
+  marker(c,cx+dot(IRAN,right)*r,cy-dot(IRAN,north)*r,edge,t);
+  if(waiting){rect.set(cx-r*1.1f,cy-r*1.1f,cx+r*1.1f,cy+r*1.1f);stroke(edge,Math.max(2f,r*.014f));c.drawArc(rect,t*360,74,false,p);}
+  else if(up&&animate&&now-changed<1300){float f=(now-changed)/1300f;ring(c,cx,cy,r*(1.04f+.13f*f),alpha(edge,(int)(155*(1-f))),2.5f);}
   c.restore();
-  if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(waiting?24:up?42:welcome?55:85);
+  if(animate&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(waiting?24:up?42:90);
  }
 }
