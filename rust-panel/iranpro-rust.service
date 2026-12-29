@@ -1,0 +1,21 @@
+[Unit]
+Description=IranPro One Rust panel (staging)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=iranpro-rust
+Group=iranpro-rust
+EnvironmentFile=/etc/iranpro-rust/panel.env
+ExecStart=/opt/iranpro-rust/iranpro-panel
+WorkingDirectory=/var/lib/iranpro-rust
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/iranpro-rust
+[Install]
+WantedBy=multi-user.target
