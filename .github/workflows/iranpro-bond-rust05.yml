@@ -1,0 +1,47 @@
+name: IranPro Rust Bond relay 0.5
+on:
+  push:
+    branches: [bonding-rust05]
+    paths: ['.github/workflows/iranpro-bond-rust05.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: iranpro
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Build and verify Rust relay
+        working-directory: iranpro
+        run: |
+          set -euo pipefail
+          python -m pip install 'websockets==12.0'
+          rustc --version
+          cargo test --manifest-path bond-rust/Cargo.toml --release
+          cargo build --manifest-path bond-rust/Cargo.toml --release --features fixture
+          cp bond-rust/target/release/iranpro-bond-rust "$RUNNER_TEMP/fixture-relay"
+          PYTHONPATH="$PWD/bonding" timeout 180 python bond-rust/fixture_base.py "$RUNNER_TEMP/fixture-relay" | tee "$RUNNER_TEMP/bond-rust-bench.txt"
+          cargo build --manifest-path bond-rust/Cargo.toml --release --no-default-features
+          bin=bond-rust/target/release/iranpro-bond-rust
+          python bond-rust/check-production.py "$bin"
+          bash -n bond-rust/update-rust-05.sh
+          mkdir -p "$RUNNER_TEMP/dist"
+          cp "$bin" "$RUNNER_TEMP/dist/iranpro-bond-rust-linux-x86_64"
+          cp bond-rust/update-rust-05.sh "$RUNNER_TEMP/dist/"
+          cp "$RUNNER_TEMP/bond-rust-bench.txt" "$RUNNER_TEMP/dist/"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum iranpro-bond-rust-linux-x86_64 > iranpro-bond-rust-linux-x86_64.sha256
+          file iranpro-bond-rust-linux-x86_64
+      - name: Publish verified server pilot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          gh release create iranpro-bond-rust05 iranpro-bond-rust-linux-x86_64 iranpro-bond-rust-linux-x86_64.sha256 update-rust-05.sh bond-rust-bench.txt --repo mehddi9964/Iranpro-one --target "$GITHUB_SHA" --latest=false --prerelease --title "IranPro Rust Bond relay 0.5 x86_64" --notes "Experimental drop-in IPB2/3/4 loopback relay. ACK-aware scheduling with bounded lead. Local tests only; actual Cloudflare speeds and phone runtime not verified. No changes to panel/bot or mobile client. Source 9fb841d2decf480533f0123cfb29595593a9ad2d."
+          gh release view iranpro-bond-rust05 --repo mehddi9964/Iranpro-one --json url,assets
