@@ -224,9 +224,9 @@ public final class MainActivity extends Activity {
     if(bondSettings!=null){
      try{
       BondClient.Config autoBond=BondClient.subscription(source,profiles,selected);
-      int[] pair=BondClient.subscriptionNodes(profiles,selected,autoBond.port);
+      int[] pair=BondClient.subscriptionNodes(profiles,selected,autoBond);
       if(pair.length>=2){candidate=new BondClient(autoBond,pair,selected);config=candidate.routeConfig(config);}
-      else toast("دو کانفیگ هم‌پورت پیدا نشد؛ اتصال معمول Eco");
+      else toast("دو کانفیگ هم‌پورت متعلق به همین حساب پیدا نشد؛ اتصال معمول Eco");
      }catch(Exception invalid){candidate=null;toast("اشتراک مناسب Bonding نیست؛ اتصال معمول Eco");}
     }
    }
@@ -420,11 +420,11 @@ public final class MainActivity extends Activity {
   boolean ready=false;
   try{
    BondClient.Config cfg=BondClient.subscription(source,profiles,selected);
-   int[] pair=BondClient.subscriptionNodes(profiles,selected,cfg.port);ready=pair.length>=2;
+   int[] pair=BondClient.subscriptionNodes(profiles,selected,cfg);ready=pair.length>=2;
    add(c,t("دامنه: "+cfg.host,13,WHITE,false));space(c,6);
    add(c,t("پورت کانفیگ: "+fa(""+cfg.port),13,WHITE,false));space(c,6);
    add(c,t("کلید: UUID همان اشتراک (پنهان)",13,WHITE,false));space(c,6);
-   add(c,t(fa(""+pair.length)+" کانفیگ هم‌پورت برای انتخاب خودکار",12,MUTED,false));
+   add(c,t(fa(""+pair.length)+" کانفیگ هم‌پورت متعلق به همین UUID",12,MUTED,false));
   }catch(Exception e){add(c,t("لینک HTTPS هیدیفای شامل UUID و کانفیگ معتبر لازم است.",12,GOLD,false));}
   space(c,8);
   add(c,t("نیازمند رله به‌روز در دامنه اشتراک؛ در صورت شکست اتصال دو مسیر، اتصال معمول Eco برقرار می‌شود. فقط TCP مقصد ۸۰/۴۴۳.",12,MUTED,false));space(c,8);
