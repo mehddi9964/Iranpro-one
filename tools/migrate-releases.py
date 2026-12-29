@@ -491,7 +491,7 @@ MANIFEST = json.loads(r'''[
   {
     "tag": "iranpro-beta20.2",
     "title": "IranPro One Beta 20.2 Universal (stable signature)",
-    "notes": "Correction to match approved Network Atlas 04 design: enlarged globe, shield status, account pill, four info cards and four-tab navigation. Existing connectivity logic and faster initial verification retained. Compatible with Panel 3.2.5. Source: 8196ddda1ea4b903424eed1e913d51cd9fe5f0a6. Existing existing signing certificate verified. Updates Beta20 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
+    "notes": "Correction to match approved Network Atlas 04 design: enlarged globe, shield status, account pill, four info cards and four-tab navigation. Existing connectivity logic and faster initial verification retained. Compatible with Panel 3.2.5. Source: 8196ddda1ea4b903424eed1e913d51cd9fe5f0a6. Existing signing certificate verified. Updates Beta20 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
     "source": "8196ddda1ea4b903424eed1e913d51cd9fe5f0a6",
     "assets": [
       {
@@ -549,7 +549,7 @@ MANIFEST = json.loads(r'''[
   {
     "tag": "iranpro-beta20.1",
     "title": "IranPro One Beta 20.1 Universal (stable signature)",
-    "notes": "Correction to match approved Network Atlas 04 design: enlarged globe, shield status, account pill, four info cards and four-tab navigation. Existing connectivity logic and faster initial verification retained. Compatible with Panel 3.2.5. Source: f252634eaf6268f39a9a48c277d43e899bb18d43. Existing existing signing certificate verified. Updates Beta20 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
+    "notes": "Correction to match approved Network Atlas 04 design: enlarged globe, shield status, account pill, four info cards and four-tab navigation. Existing connectivity logic and faster initial verification retained. Compatible with Panel 3.2.5. Source: f252634eaf6268f39a9a48c277d43e899bb18d43. Existing signing certificate verified. Updates Beta20 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
     "source": "f252634eaf6268f39a9a48c277d43e899bb18d43",
     "assets": [
       {
@@ -607,7 +607,7 @@ MANIFEST = json.loads(r'''[
   {
     "tag": "iranpro-beta20",
     "title": "IranPro One Beta 20 Universal (stable signature)",
-    "notes": "Network Atlas with original IP logo, animated globe and shorter initial verification retries. Compatible with Panel 3.2.5. Source: a47af648930aa06ab07743903fcff9ada3072756. Existing existing signing certificate verified. Updates Beta19 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
+    "notes": "Network Atlas with original IP logo, animated globe and shorter initial verification retries. Compatible with Panel 3.2.5. Source: a47af648930aa06ab07743903fcff9ada3072756. Existing signing certificate verified. Updates Beta19 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
     "source": "a47af648930aa06ab07743903fcff9ada3072756",
     "assets": [
       {
@@ -665,7 +665,7 @@ MANIFEST = json.loads(r'''[
   {
     "tag": "iranpro-beta19",
     "title": "IranPro One Beta 19 Universal (stable signature)",
-    "notes": "Independent accounts, compatible MUX and Eco TLS fragmentation. Compatible with Panel 3.2.4. Source: 2475addf342eadab12a3ab2b3b45323b8176e112. Existing existing signing certificate verified. Updates Beta18 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
+    "notes": "Independent accounts, compatible MUX and Eco TLS fragmentation. Compatible with Panel 3.2.4. Source: 2475addf342eadab12a3ab2b3b45323b8176e112. Existing signing certificate verified. Updates Beta18 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
     "source": "2475addf342eadab12a3ab2b3b45323b8176e112",
     "assets": [
       {
@@ -723,7 +723,7 @@ MANIFEST = json.loads(r'''[
   {
     "tag": "iranpro-beta18",
     "title": "IranPro One Beta 18 Universal (stable signature)",
-    "notes": "Adaptive network tuning, redesigned menu and connection settings. Sales transport retained. Compatible with Panel 3.2.4. Source: 2874675e8656ba06ca8bffb03d5cc23abf1a456f. Existing existing signing certificate verified. Updates Beta17 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
+    "notes": "Adaptive network tuning, redesigned menu and connection settings. Sales transport retained. Compatible with Panel 3.2.4. Source: 2874675e8656ba06ca8bffb03d5cc23abf1a456f. Existing signing certificate verified. Updates Beta17 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
     "source": "2874675e8656ba06ca8bffb03d5cc23abf1a456f",
     "assets": [
       {
@@ -741,7 +741,7 @@ MANIFEST = json.loads(r'''[
   {
     "tag": "iranpro-beta17",
     "title": "IranPro One Beta 17 Universal (stable signature)",
-    "notes": "Panel DNS recovery with verified IPv4 fallback and intact HTTPS hostname validation. Compatible with Panel 3.2.4. Source: 6feeee606302848f7cf642d6fb97c31e7afe64bf. Existing existing signing certificate verified. Updates Beta16 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
+    "notes": "Panel DNS recovery with verified IPv4 fallback and intact HTTPS hostname validation. Compatible with Panel 3.2.4. Source: 6feeee606302848f7cf642d6fb97c31e7afe64bf. Existing signing certificate verified. Updates Beta16 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
     "source": "6feeee606302848f7cf642d6fb97c31e7afe64bf",
     "assets": [
       {
@@ -759,7 +759,7 @@ MANIFEST = json.loads(r'''[
   {
     "tag": "iranpro-beta16",
     "title": "IranPro One Beta 16 Universal (stable signature)",
-    "notes": "Resilient receipt uploads with fixed length, smaller chunks, transient retries and adaptive fallback. Compatible with Panel 3.2.4. Source: 13a9de6596ded94f0a901b81b1b265bc493f7e01. Existing existing signing certificate verified. Updates Beta15 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
+    "notes": "Resilient receipt uploads with fixed length, smaller chunks, transient retries and adaptive fallback. Compatible with Panel 3.2.4. Source: 13a9de6596ded94f0a901b81b1b265bc493f7e01. Existing signing certificate verified. Updates Beta15 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
     "source": "13a9de6596ded94f0a901b81b1b265bc493f7e01",
     "assets": [
       {
@@ -777,7 +777,7 @@ MANIFEST = json.loads(r'''[
   {
     "tag": "iranpro-beta15-final",
     "title": "IranPro One Beta 15 Universal (stable signature)",
-    "notes": "Responsive welcome, dedicated subscription import, animated VPN connection, order timeline and polling, automatic first subscription import, nameless Eco/Elite orders. Requires Panel 3.2.4. Source: 6563635f63c76a18e10d74e930c31f47a4989c53. Existing existing signing certificate verified. Updates Beta14 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
+    "notes": "Responsive welcome, dedicated subscription import, animated VPN connection, order timeline and polling, automatic first subscription import, nameless Eco/Elite orders. Requires Panel 3.2.4. Source: 6563635f63c76a18e10d74e930c31f47a4989c53. Existing signing certificate verified. Updates Beta14 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
     "source": "6563635f63c76a18e10d74e930c31f47a4989c53",
     "assets": [
       {
@@ -795,7 +795,7 @@ MANIFEST = json.loads(r'''[
   {
     "tag": "iranpro-beta15",
     "title": "IranPro One Beta 15 Universal (stable signature)",
-    "notes": "Responsive welcome, dedicated subscription import, animated VPN connection, order timeline and polling, automatic first subscription import, nameless Eco/Elite orders. Requires Panel 3.2.4. Source: 7fdc23ee1c58f6f070e1395e8e3180abeae3982e. Existing existing signing certificate verified. Updates Beta14 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
+    "notes": "Responsive welcome, dedicated subscription import, animated VPN connection, order timeline and polling, automatic first subscription import, nameless Eco/Elite orders. Requires Panel 3.2.4. Source: 7fdc23ee1c58f6f070e1395e8e3180abeae3982e. Existing signing certificate verified. Updates Beta14 with the same certificate; only older differently signed versions require uninstall. Automated layout and local proxy tests passed; not physically tested.",
     "source": "7fdc23ee1c58f6f070e1395e8e3180abeae3982e",
     "assets": [
       {
@@ -813,7 +813,7 @@ MANIFEST = json.loads(r'''[
   {
     "tag": "iranpro-beta14",
     "title": "IranPro One Beta 14 Universal (stable signature)",
-    "notes": "Eight redesigned screens, blue midnight theme, verified mint connection state, responsive purchase and receipt forms, low-data ping. Source: 3843e55c4ed1c737ad261678385e625d23a720c7. Existing existing signing certificate verified. Backup and uninstall previous differently signed IranPro APK before installing. Automated layout and local proxy tests passed; not physically tested.",
+    "notes": "Eight redesigned screens, blue midnight theme, verified mint connection state, responsive purchase and receipt forms, low-data ping. Source: 3843e55c4ed1c737ad261678385e625d23a720c7. Existing signing certificate verified. Backup and uninstall previous differently signed IranPro APK before installing. Automated layout and local proxy tests passed; not physically tested.",
     "source": "3843e55c4ed1c737ad261678385e625d23a720c7",
     "assets": [
       {
@@ -837,11 +837,25 @@ def gh(*args, missing=False):
         if missing and "HTTP 404" in p.stderr:
             return None
         if attempt == 2:
-            raise RuntimeError(p.stderr.strip() or "GitHub command failed")
+            raise RuntimeError(f"{args[0]} {args[1]}: " + (p.stderr.strip() or "GitHub command failed"))
         time.sleep(2**attempt)
 def api(path, missing=False):
     result = gh("api", path, missing=missing)
     return json.loads(result) if result is not None else None
+def find_dest(tag):
+    # GitHub's /releases/tags/{tag} endpoint does not return draft releases.
+    # Enumerate authenticated release listings, then retrieve the matching ID.
+    page = 1
+    matches = []
+    while True:
+        batch = api(f"repos/{DEST}/releases?per_page=100&page={page}")
+        matches.extend(r for r in batch if r["tag_name"] == tag)
+        if len(batch) < 100:
+            break
+        page += 1
+    if len(matches) > 1:
+        raise RuntimeError("Multiple destination drafts; refusing ambiguous publication")
+    return api(f"repos/{DEST}/releases/{matches[0]['id']}") if matches else None
 def digest(path):
     h = hashlib.sha256()
     with path.open("rb") as file:
@@ -860,6 +874,8 @@ def verify_dest(r, d):
     expected = metadata(r["assets"])
     if any(name not in expected or value != expected[name] for name,value in actual.items()):
         raise RuntimeError("Destination contains conflicting assets; will not overwrite")
+    if d["draft"] and d["target_commitish"] != r["source"]:
+        raise RuntimeError("Draft targets another commit; will not publish")
     if not d["prerelease"]:
         raise RuntimeError("Existing destination is not a prerelease; will not modify")
     return set(expected) - set(actual)
@@ -878,11 +894,13 @@ def migrate(r, dry):
             obj = api(f"repos/{DEST}/git/tags/{obj['sha']}")["object"]
         if obj["type"] != "commit" or obj["sha"] != r["source"]:
             raise RuntimeError("Destination tag points to another commit; will not overwrite")
-    d = api(f"repos/{DEST}/releases/tags/{tag}", missing=True)
+    d = find_dest(tag)
     missing = verify_dest(r,d) if d else {a["name"] for a in r["assets"]}
     if d and not missing and not d["draft"]:
         print(f"ALREADY VERIFIED {tag}", flush=True)
         return
+    if d and d["draft"] and not missing:
+        print(f"RESUMING COMPLETE DRAFT {tag}", flush=True)
     if dry:
         print(f"READY {tag}: {len(missing)} assets", flush=True)
         return
@@ -903,11 +921,11 @@ def migrate(r, dry):
         for name in sorted(missing):
             # Do not use --clobber on destination. Re-run safely after interruption.
             gh("release","upload",tag,str(folder/name),"--repo",DEST)
-        d = api(f"repos/{DEST}/releases/tags/{tag}")
-        if verify_dest(r,d):
+        d = find_dest(tag)
+        if not d or verify_dest(r,d):
             raise RuntimeError("Destination still incomplete")
         if d["draft"]:
-            gh("release","edit",tag,"--repo",DEST,"--draft=false","--latest=false")
+            gh("api","--method","PATCH",f"repos/{DEST}/releases/{d['id']}","-F","draft=false","-f","make_latest=false")
         d = api(f"repos/{DEST}/releases/tags/{tag}")
         if d["draft"] or verify_dest(r,d):
             raise RuntimeError("Final verification failed")
