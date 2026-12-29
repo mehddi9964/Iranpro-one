@@ -35,20 +35,48 @@ final class BondClient implements Closeable {
    id=UUID.fromString(segment).toString();
   }
   if(id==null)throw new IllegalArgumentException("Subscription UUID missing");
-  int[] all=nodes(profiles,selected);if(all==null)throw new IllegalArgumentException("No configurations");
+  String hex=id.replace("-","");
+  int[] all=ownedNodes(profiles,selected,hex);if(all.length==0)throw new IllegalArgumentException("No configurations for subscription UUID");
   int port;
-  if(selected>=0&&selected<profiles.size())port=profiles.get(selected).port;
-  else {
+  if(selected>=0&&selected<profiles.size()){
+   if(!belongsTo(profiles.get(selected),hex))throw new IllegalArgumentException("Selected profile belongs to another account");
+   port=profiles.get(selected).port;
+  }else{
    Map<Integer,Integer> counts=new LinkedHashMap<>();
    for(int i:all){int p=profiles.get(i).port;counts.put(p,counts.getOrDefault(p,0)+1);}
    port=profiles.get(all[0]).port;
    for(Map.Entry<Integer,Integer> e:counts.entrySet())if(e.getValue()>counts.get(port))port=e.getKey();
   }
-  return new Config(host,port,"495042322d555345522d555549443121"+id.replace("-",""));
+  return new Config(host,port,"495042322d555345522d555549443121"+hex);
  }
- static int[] subscriptionNodes(ArrayList<Profiles.Profile> profiles,int selected,int port){
+ // Native Hiddify counters identify the actual proxy credential, so never select
+ // a lane whose authenticated account differs from the subscription's UUID.
+ static boolean belongsTo(Profiles.Profile p,String hex){
+  try{
+   String v;
+   switch(p.type){
+    case "vless":case "vmess":case "tuic":
+     v=p.outbound.optString("uuid");break;
+    case "trojan":case "hysteria2":case "anytls":
+     v=p.outbound.optString("password");break;
+    case "shadowsocks":
+     if(!p.outbound.optString("method").startsWith("2022-"))return false;
+     String[] parts=p.outbound.optString("password").split(":",-1);
+     if(parts.length!=2||parts[0].isEmpty())return false;
+     v=new String(java.util.Base64.getDecoder().decode(parts[1]),java.nio.charset.StandardCharsets.US_ASCII);
+     return hex.equalsIgnoreCase(v);
+    default:return false;
+   }
+   return v.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")&&hex.equalsIgnoreCase(v.replace("-",""));
+  }catch(IllegalArgumentException e){return false;}
+ }
+ static int[] ownedNodes(ArrayList<Profiles.Profile> profiles,int selected,String hex){
   int[] all=nodes(profiles,selected);if(all==null)return new int[0];
-  return Arrays.stream(all).filter(i->profiles.get(i).port==port).limit(200).toArray();
+  return Arrays.stream(all).filter(i->belongsTo(profiles.get(i),hex)).toArray();
+ }
+ static int[] subscriptionNodes(ArrayList<Profiles.Profile> profiles,int selected,Config config){
+  if(!config.token.startsWith("495042322d555345522d555549443121"))return new int[0];
+  return Arrays.stream(ownedNodes(profiles,selected,config.token.substring(32))).filter(i->profiles.get(i).port==config.port).limit(200).toArray();
  }
  final Config config;final int[] nodes;final int selected;
  final AtomicLongArray up=new AtomicLongArray(2),down=new AtomicLongArray(2);
