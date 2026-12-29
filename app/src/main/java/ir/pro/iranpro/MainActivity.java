@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
  final Map<Integer,TextView> pingLabels=new HashMap<>(),pingTimes=new HashMap<>();
  TextView liveLabel,homePing,quotaVolume,quotaDays,quotaStatus,quotaFresh,exitLabel,logsText,logBond,refreshMain,logSession; View globeTouch,homePingDot;
  ProgressBar volumeBar,daysBar; long validityStart; boolean checkingQuota; SubscriptionMonitor.Result shownQuota;
- ConnectionOrb orb;
+ ConnectionOrb orb; FlutterDashboard flutterDashboard; boolean flutterDisabled;
  final Runnable liveTicker=new Runnable(){public void run(){if(destroyed||!resumed)return;liveProbe();ui.postDelayed(this,2000);}};
  ArrayList<Profiles.Profile> profiles=new ArrayList<>();String source="";int selected=-1,tab=0;
  LinearLayout content; TextView status,caption,connectButton,powerButton,serverLabel,subLabel;
@@ -47,9 +47,9 @@ public final class MainActivity extends Activity {
  int width(){return getResources().getConfiguration().screenWidthDp;}
  boolean compact(){return width()<360||getResources().getConfiguration().fontScale>1.18f;}
  LinearLayout adaptive(){return compact()?col():row();}
- @Override protected void onResume(){super.onResume();resumed=true;if(!profiles.isEmpty())IranVpnService.prewarm(this);ui.removeCallbacks(ticker);ticker.run();ui.removeCallbacks(liveTicker);liveTicker.run();ui.removeCallbacks(orderTicker);orderTicker.run();}
- @Override protected void onPause(){resumed=false;ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);ui.removeCallbacks(orderTicker);super.onPause();}
- @Override protected void onDestroy(){destroyed=true;ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);worker.shutdownNow();tests.shutdownNow();liveWorker.shutdown();ui.removeCallbacks(orderTicker);orderWorker.shutdownNow();super.onDestroy();}
+ @Override protected void onResume(){super.onResume();resumed=true;if(flutterDashboard!=null)flutterDashboard.resume();if(!profiles.isEmpty())IranVpnService.prewarm(this);ui.removeCallbacks(ticker);ticker.run();ui.removeCallbacks(liveTicker);liveTicker.run();ui.removeCallbacks(orderTicker);orderTicker.run();}
+ @Override protected void onPause(){resumed=false;if(flutterDashboard!=null)flutterDashboard.pause();ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);ui.removeCallbacks(orderTicker);super.onPause();}
+ @Override protected void onDestroy(){destroyed=true;if(flutterDashboard!=null){flutterDashboard.close();flutterDashboard=null;}ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);worker.shutdownNow();tests.shutdownNow();liveWorker.shutdown();ui.removeCallbacks(orderTicker);orderWorker.shutdownNow();super.onDestroy();}
  AccountBook book;boolean storageLocked;String importTier="unknown";
  private void load(){try{book=new AccountBook(ProfileStore.load(this));applyAccount();}catch(Exception e){storageLocked=true;toast("بازیابی اشتراک ناموفق بود؛ برای حفظ اطلاعات، ذخیره جدید متوقف شد");}}
  void applyAccount()throws Exception{
@@ -288,8 +288,11 @@ public final class MainActivity extends Activity {
   LinearLayout c=col();c.setPadding(dp(10),dp(10),dp(10),dp(10));c.setBackground(new RippleDrawable(ColorStateList.valueOf(0x336edaff),bg(selected?0xff173b64:0xff0a172b,16,selected?BLUE:BORDER),null));accent(c,icon,title,desc,selected?CYAN:MUTED);c.setMinimumHeight(dp(60));c.setFocusable(true);c.setSelected(selected);c.setContentDescription(title+"، "+desc);c.setOnClickListener(v->{press(c);action.run();});add(parent,c);space(parent,7);
  }
  void render(){
+  if(flutterDashboard!=null){if(tab==0&&!flutterDisabled){flutterDashboard.update();return;}flutterDashboard.close();flutterDashboard=null;}
   if(supportField!=null){draft=supportField.getText().toString();supportField=null;}if(importField!=null){importDraft=importField.getText().toString();importField=null;}
   timer=signal=mode=orbLabel=caption=homePing=liveLabel=quotaVolume=quotaDays=quotaStatus=quotaFresh=exitLabel=logsText=logBond=refreshMain=logSession=null;globeTouch=homePingDot=null;volumeBar=daysBar=null;smartNetwork=smartMtu=smartInterval=smartReason=smartApplied=null;orb=null;pingLabels.clear();pingTimes.clear();
+  if(tab==0&&!flutterDisabled&&!getPreferences(0).getBoolean("classicDashboard",false)&&FlutterDashboard.supported()){
+   try{FlutterDashboard f=new FlutterDashboard(this);flutterDashboard=f;setContentView(f);lastTab=tab;scroll=null;f.update();ui.postDelayed(()->{if(!destroyed&&flutterDashboard==f&&!f.ready){flutterDisabled=true;render();}},7000);return;}catch(Throwable ignored){flutterDisabled=true;if(flutterDashboard!=null){flutterDashboard.close();flutterDashboard=null;}}}
   boolean changed=lastTab!=tab;int oldScroll=changed||scroll==null?0:scroll.getScrollY();lastTab=tab;
   LinearLayout root=col();root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.setBackground(tab==0?bg(0xff020711,0,0):gradient(0xff0c1a31,NAVY,0,0));setContentView(root);
   ScrollView sc=new ScrollView(this);scroll=sc;sc.setVerticalScrollBarEnabled(tab!=0);sc.setFillViewport(tab==4||tab==0);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
@@ -398,6 +401,7 @@ public final class MainActivity extends Activity {
   syncQuota();updateLiveLabel();updateHomeQuota();
   if(tab==10)updateSmartPreview();
   if(logsText!=null){String log=IranVpnService.logs();String value=log.isEmpty()?"هنوز رویدادی ثبت نشده":log;if(!value.contentEquals(logsText.getText()))logsText.setText(value);String bond=bondDetails();if(!bond.contentEquals(logBond.getText()))logBond.setText(bond);String session=sessionDetails();if(logSession!=null&&!session.contentEquals(logSession.getText()))logSession.setText(session);}
+  if(flutterDashboard!=null){flutterDashboard.update();return;}
   if(orb==null||globeTouch==null)return;
   String s=IranVpnService.pendingConfig!=null&&!active()?"starting":IranVpnService.state;boolean up=s.equals("connected");boolean live=active()||IranVpnService.pendingConfig!=null;
   orb.state(checkingQuota&&!live?"starting":s);orb.location(up||live?IranVpnService.exitLocation:null);
@@ -516,6 +520,7 @@ public final class MainActivity extends Activity {
   menuItem(p,R.drawable.shieldline,"مسیریابی برنامه‌ها","انتخاب برنامه‌ها",false,this::appRouting);
   menuItem(p,R.drawable.cart,"خرید اشتراک","Eco و Elite",false,()->go(5));
   menuItem(p,R.drawable.cart,"سفارش‌های من","پیگیری رسید",false,this::showOrders);
+  menuItem(p,R.drawable.house,"رابط صفحه اصلی","جابه‌جایی بین Flutter آزمایشی و رابط کلاسیک",false,()->{boolean classic=!getPreferences(0).getBoolean("classicDashboard",false);getPreferences(0).edit().putBoolean("classicDashboard",classic).apply();flutterDisabled=false;go(0);});
   menuItem(p,R.drawable.shieldline,"حریم خصوصی","اطلاعات و مجوزها",false,this::privacy);
   space(p,10);add(p,mid("IranPro One • Beta 26 • Native Core\nsing-box 1.14.11  /  GPL-3.0-or-later\nEarth imagery: NASA Earth Observatory",12,MUTED,false));
  }

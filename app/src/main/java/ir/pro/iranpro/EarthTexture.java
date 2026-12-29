@@ -22,7 +22,9 @@ final class EarthTexture {
  }
  private static int clamp(double n){return Math.max(0,Math.min(255,(int)n));}
  static Bitmap project(Context c,float[] center,float[] right,float[] north,float sunlight)throws IOException{
-  load(c);final int size=640;int[] out=new int[size*size];
+  load(c);final int size=640;
+  if(RustEngine.AVAILABLE)try{int[] pixels=RustEngine.projectNative(day,w,h,night,nw,nh,new float[]{center[0],center[1],center[2],right[0],right[1],right[2],north[0],north[1],north[2]},sunlight);if(pixels!=null&&pixels.length==size*size)return Bitmap.createBitmap(pixels,size,size,Bitmap.Config.ARGB_8888);}catch(LinkageError|RuntimeException ignored){}
+  int[] out=new int[size*size];
   for(int yy=0;yy<size;yy++)for(int xx=0;xx<size;xx++){
    double x=(xx+.5)*2/size-1,y=1-(yy+.5)*2/size,rr=x*x+y*y;if(rr>1)continue;
    double z=Math.sqrt(1-rr),vx=x*right[0]+y*north[0]+z*center[0],vy=x*right[1]+y*north[1]+z*center[1],vz=x*right[2]+y*north[2]+z*center[2];

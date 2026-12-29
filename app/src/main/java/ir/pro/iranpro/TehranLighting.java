@@ -6,6 +6,7 @@ import java.util.TimeZone;
 final class TehranLighting {
  static int step(long epoch) {
   Calendar c=Calendar.getInstance(TimeZone.getTimeZone("Asia/Tehran"));c.setTimeInMillis(epoch);
+  if(RustEngine.AVAILABLE)try{return RustEngine.solarNative(c.get(Calendar.DAY_OF_YEAR),60*c.get(Calendar.HOUR_OF_DAY)+c.get(Calendar.MINUTE),c.getTimeZone().getOffset(epoch)/60000);}catch(LinkageError ignored){}
   double hour=c.get(Calendar.HOUR_OF_DAY)+c.get(Calendar.MINUTE)/60.0;
   double g=2*Math.PI/365*(c.get(Calendar.DAY_OF_YEAR)-1+(hour-12)/24);
   double eq=229.18*(.000075+.001868*Math.cos(g)-.032077*Math.sin(g)-.014615*Math.cos(2*g)-.040849*Math.sin(2*g));

@@ -13,6 +13,7 @@ final class TunnelWatchdog {
   lastRefresh=now;return true;
  }
  static long delayMs(boolean success,boolean interactive,int misses,long elapsed){
+  if(RustEngine.AVAILABLE)try{return RustEngine.delayNative(success,interactive,misses,elapsed);}catch(LinkageError ignored){}
   long interval=success?(interactive?INTERACTIVE_INTERVAL_MS:SCREEN_OFF_INTERVAL_MS)
       :(interactive?(misses<=2?2500:5000):(misses<=2?5000:15000));
   return Math.max(250,interval-Math.max(0,elapsed));

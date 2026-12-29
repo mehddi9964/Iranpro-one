@@ -1,0 +1,2 @@
+# Beta 30 experimental hybrid
+Flutter home and bottom navigation using MethodChannel; native globe projection uses Rust JNI, with Java fallback. Existing native service, Go protocol/Bonding engine, account, purchase, and configuration screens are unchanged. The account page permits returning to the classic dashboard. Flutter module AAR is generated in CI; Rust cdylib built for arm64 Android. This is not a full Flutter port or Rust VPN implementation.
