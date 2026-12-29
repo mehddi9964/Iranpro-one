@@ -1,6 +1,6 @@
 """Local cross-language fixture. No public connection is made."""
 import asyncio, contextlib, os, pathlib, ssl, struct, sys, tempfile, subprocess
-from relay import Server, MAGIC, CHUNK, HEADER, public_dial, exact, close
+from relay import Server, MAGIC, CHUNK, HEADER, ACK, FIN_ACK, public_dial, exact, close
 from ws_transport import serve_bond, Reader, Writer, PATH
 from websockets.legacy.client import connect
 TOKEN=bytes.fromhex("01"*32)
@@ -111,11 +111,22 @@ async def test(directory,count=2,fast=False):
             w.write(HEADER.pack(offset,len(buf))+buf);await w.drain()
         w.write(HEADER.pack(len(data),0));await w.drain()
     async def read(path):
-        r,_=path;received={};count=0
+        r,w=path;received={};count=0;remote_fin=False;own_fin_ack=False
         while True:
             seq,n=HEADER.unpack(await exact(r,12,10))
-            if n==0:assert seq==len(data);return received,count
+            if fast and n==ACK:continue
+            if fast and n==FIN_ACK:
+                own_fin_ack=True
+                if remote_fin:return received,count
+                continue
+            if n==0:
+                assert seq==len(data)
+                if not fast:return received,count
+                remote_fin=True;w.write(HEADER.pack(seq,FIN_ACK));await w.drain()
+                if own_fin_ack:return received,count
+                continue
             received[seq]=await exact(r,n,10);count+=n
+            if fast:w.write(HEADER.pack(seq,ACK));await w.drain()
     # Deliberately submit second lane first to exercise reassembly.
     tasks=[asyncio.create_task(write(path,chunks[i::count])) for i,path in enumerate(paths)]
     values=await asyncio.gather(*(read(path) for path in paths));await asyncio.gather(*tasks)

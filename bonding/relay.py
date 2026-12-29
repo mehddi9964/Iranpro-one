@@ -14,6 +14,8 @@ MAGIC3=b"IPB3"
 MAGIC4=b"IPB4"
 FAST_CHUNK=32768
 FAST_WINDOW=8*1024*1024
+ACK=0xffffffff
+FIN_ACK=0xfffffffe
 MAX_PATHS=5
 LOG=logging.getLogger("bond")
 _LOG_TIMES={}
@@ -85,7 +87,7 @@ async def relay(lanes,dest,fast=False):
     reorder=Reorder(dw,len(lanes),FAST_WINDOW if fast else WINDOW)
     ready=asyncio.Queue(maxsize=len(lanes))
     for i in range(len(lanes)):ready.put_nowait(i)
-    pending={};progress=asyncio.Event()
+    pending={};progress=asyncio.Event();locks=[asyncio.Lock() for _ in lanes]
     async def source():
         seq=0; index=0
         while True:
@@ -93,26 +95,44 @@ async def relay(lanes,dest,fast=False):
             if not data:
                 for queue in queues: await queue.put((seq,b""))
                 return
-            while fast and pending and seq-min(pending.values())>=FAST_WINDOW//2:
+            while fast and pending and seq-min(pending)>=FAST_WINDOW//2:
                 progress.clear();await progress.wait()
-            index=await ready.get();pending[index]=seq
+            index=await ready.get()
+            if fast:pending[seq]=index
             await queues[index].put((seq,data));seq+=len(data)
+    async def emit(writer,index,seq,n,data=b""):
+        async with locks[index]:
+            writer.write(HEADER.pack(seq,n)+data)
+            await within(writer.drain())
     async def send(writer,queue,index):
         while True:
             seq,data=await queue.get()
-            writer.write(HEADER.pack(seq,len(data))+data)
-            await within(writer.drain())
+            await emit(writer,index,seq,len(data),data)
             if not data:return
-            pending.pop(index,None);progress.set();ready.put_nowait(index)
-    async def recv(reader):
+            ready.put_nowait(index)
+    async def recv(reader,writer,index):
+        remote_fin=False;own_fin_ack=False
         while True:
             seq,n=HEADER.unpack(await exact(reader,HEADER.size))
-            if n>frame_size:raise ValueError("frame length")
+            if fast and n==ACK:
+                if pending.get(seq)!=index:raise ValueError("invalid ack")
+                pending.pop(seq);progress.set();continue
+            if fast and n==FIN_ACK:
+                if own_fin_ack:raise ValueError("duplicate fin ack")
+                own_fin_ack=True
+                if remote_fin:return
+                continue
+            if remote_fin or n>frame_size:raise ValueError("frame length or data after fin")
             data=await exact(reader,n) if n else b""
             await reorder.accept(seq,data)
-            if not n:return
+            if fast:
+                await emit(writer,index,seq,ACK if n else FIN_ACK)
+                if not n:
+                    remote_fin=True
+                    if own_fin_ack:return
+            elif not n:return
     tasks=[asyncio.create_task(source())]
-    for i,(r,w) in enumerate(lanes): tasks.extend([asyncio.create_task(send(w,queues[i],i)),asyncio.create_task(recv(r))])
+    for i,(r,w) in enumerate(lanes): tasks.extend([asyncio.create_task(send(w,queues[i],i)),asyncio.create_task(recv(r,w,i))])
     try: await asyncio.gather(*tasks)
     finally:
         for t in tasks:t.cancel()
