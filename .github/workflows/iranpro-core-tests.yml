@@ -1,0 +1,16 @@
+name: IranPro Core policy unit tests
+on:
+  push:
+    branches: [beta31-rust-core]
+    paths: ['.github/workflows/iranpro-core-tests.yml']
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --manifest-path iranpro-core/Cargo.toml --release
+      - run: cargo test --manifest-path rust-mobile/Cargo.toml --release
