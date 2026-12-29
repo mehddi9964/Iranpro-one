@@ -31,12 +31,6 @@ public final class MainActivity extends Activity {
  final ExecutorService liveWorker=Executors.newSingleThreadExecutor();
  final Map<Integer,TextView> pingLabels=new HashMap<>(),pingTimes=new HashMap<>();
  TextView liveLabel,homePing,quotaVolume,quotaDays,quotaStatus,quotaFresh,exitLabel,logsText,logBond,refreshMain,logSession; View globeTouch,homePingDot;
- final ExecutorService homePingWorker=Executors.newSingleThreadExecutor();
- long homePingValue=-1; boolean homePingInFlight; int homePingEpoch; Diagnostics.Session homePingSession;
- final Runnable homePingTicker=new Runnable(){public void run(){if(destroyed||!HomePingProbe.eligible(resumed,tab,IranVpnService.state)||homePingSession==null)return;sampleHomePing();ui.postDelayed(this,HomePingProbe.INTERVAL_MS);}};
- void resetHomePing(){ui.removeCallbacks(homePingTicker);homePingSession=null;homePingValue=-1;homePingEpoch++;}
- void ensureHomePing(){if(!HomePingProbe.eligible(resumed,tab,IranVpnService.state)){if(homePingSession!=null)resetHomePing();return;}Diagnostics.Session s=IranVpnService.diagnostics;if(s!=homePingSession){resetHomePing();homePingSession=s;if(s!=null)homePingTicker.run();}}
- void sampleHomePing(){if(homePingInFlight)return;final Diagnostics.Session session=homePingSession;final int epoch=homePingEpoch;homePingInFlight=true;homePingWorker.execute(()->{long value=HomePingProbe.measure(getApplicationContext(),session);ui.post(()->{homePingInFlight=false;if(destroyed||epoch!=homePingEpoch||session!=IranVpnService.diagnostics||!HomePingProbe.eligible(resumed,tab,IranVpnService.state))return;homePingValue=value;updateStatus();});});}
  ProgressBar volumeBar,daysBar; long validityStart; boolean checkingQuota; SubscriptionMonitor.Result shownQuota;
  ConnectionOrb orb;
  final Runnable liveTicker=new Runnable(){public void run(){if(destroyed||!resumed)return;liveProbe();ui.postDelayed(this,2000);}};
@@ -54,8 +48,8 @@ public final class MainActivity extends Activity {
  boolean compact(){return width()<360||getResources().getConfiguration().fontScale>1.18f;}
  LinearLayout adaptive(){return compact()?col():row();}
  @Override protected void onResume(){super.onResume();resumed=true;if(!profiles.isEmpty())IranVpnService.prewarm(this);ui.removeCallbacks(ticker);ticker.run();ui.removeCallbacks(liveTicker);liveTicker.run();ui.removeCallbacks(orderTicker);orderTicker.run();}
- @Override protected void onPause(){resumed=false;resetHomePing();ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);ui.removeCallbacks(orderTicker);super.onPause();}
- @Override protected void onDestroy(){destroyed=true;resetHomePing();homePingWorker.shutdownNow();ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);worker.shutdownNow();tests.shutdownNow();liveWorker.shutdown();ui.removeCallbacks(orderTicker);orderWorker.shutdownNow();super.onDestroy();}
+ @Override protected void onPause(){resumed=false;ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);ui.removeCallbacks(orderTicker);super.onPause();}
+ @Override protected void onDestroy(){destroyed=true;ui.removeCallbacks(ticker);ui.removeCallbacks(liveTicker);worker.shutdownNow();tests.shutdownNow();liveWorker.shutdown();ui.removeCallbacks(orderTicker);orderWorker.shutdownNow();super.onDestroy();}
  AccountBook book;boolean storageLocked;String importTier="unknown";
  private void load(){try{book=new AccountBook(ProfileStore.load(this));applyAccount();}catch(Exception e){storageLocked=true;toast("بازیابی اشتراک ناموفق بود؛ برای حفظ اطلاعات، ذخیره جدید متوقف شد");}}
  void applyAccount()throws Exception{
@@ -272,7 +266,7 @@ public final class MainActivity extends Activity {
  int[] destinations={0,7,5,1,3};
  int[] icons={R.drawable.house,R.drawable.atlas_sliders,R.drawable.cart,R.drawable.stats,R.drawable.user};
  boolean mainTab(int n){return n==0||n==7||n==5||n==1||n==3;}
- void go(int n){if(tab==0&&n!=0)resetHomePing();tab=n;render();if(n==5)refreshCatalog();if(n==9)pollOrders(null);}
+ void go(int n){tab=n;render();if(n==5)refreshCatalog();if(n==9)pollOrders(null);}
  @Override public void onBackPressed(){if(tab==6){go(5);return;}if(tab==2||tab==9||tab==10||tab==11){go(3);return;}if(tab==8){importDraft="";if(importField!=null)importField.setText("");go(profiles.isEmpty()?4:3);return;}if(tab!=0&&tab!=4){go(profiles.isEmpty()&&!active()?4:0);return;}super.onBackPressed();}
  TextView mid(String text,int size,int tint,boolean bold){TextView v=t(text,size,tint,bold);v.setGravity(Gravity.CENTER);return v;}
  void weighted(LinearLayout l,View v){if(l.getOrientation()==LinearLayout.VERTICAL){add(l,v);return;}l.addView(v,new LinearLayout.LayoutParams(0,-2,1));}
@@ -409,7 +403,7 @@ public final class MainActivity extends Activity {
   orb.state(checkingQuota&&!live?"starting":s);orb.location(up||live?IranVpnService.exitLocation:null);
   globeTouch.setEnabled(!checkingQuota&&!s.equals("stopping"));globeTouch.setContentDescription(up?"متصل؛ برای قطع اتصال لمس کنید":live?"در حال اتصال؛ برای لغو لمس کنید":"برای اتصال VPN کره زمین را لمس کنید");
   if(up&&resumed&&!oldState.isEmpty()&&!s.equals(oldState))globeTouch.performHapticFeedback(HapticFeedbackConstants.CONFIRM);oldState=s;
-  ensureHomePing();if(homePing!=null){homePing.setText(up&&homePingValue>=0?fa(homePingValue+" ms"):"—");homePing.setTextColor(up?CONNECTED:WHITE);if(homePingDot!=null)homePingDot.setBackground(bg(up&&homePingValue>=0?CONNECTED:MUTED,8,0));}
+  if(homePing!=null){homePing.setText(up&&IranVpnService.latencyMs>=0?fa(IranVpnService.latencyMs+" ms"):"—");homePing.setTextColor(up?CONNECTED:WHITE);if(homePingDot!=null)homePingDot.setBackground(bg(up&&IranVpnService.latencyMs>=0?CONNECTED:MUTED,8,0));}
  }
  LinearLayout page(String heading){LinearLayout p=pad(content,16);add(p,t(heading,27,WHITE,true));space(p,7);View line=new View(this);line.setBackground(gradient(0xff0b1528,0xff378af8,4,0));add(p,line);line.getLayoutParams().height=dp(3);space(p,18);return p;}
  void refresh(){if(active()){checkQuota(false);return;}if(!source.isEmpty())importData(source,true);else importDialog();}

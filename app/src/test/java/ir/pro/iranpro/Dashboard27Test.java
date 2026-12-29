@@ -9,11 +9,8 @@ public class Dashboard27Test {
    c.clear();c.set(2026,month,15,12,0);assertEquals(16,TehranLighting.step(c.getTimeInMillis()));
    c.set(Calendar.HOUR_OF_DAY,0);assertEquals(0,TehranLighting.step(c.getTimeInMillis()));
   }
-  assertEquals(5000,HomePingProbe.INTERVAL_MS);
-  assertTrue(HomePingProbe.eligible(true,0,"connected"));
-  assertFalse(HomePingProbe.eligible(true,0,"idle"));
-  assertFalse(HomePingProbe.eligible(true,7,"connected"));
-  assertFalse(HomePingProbe.eligible(false,0,"connected"));
+  assertEquals(5000,TunnelWatchdog.INTERACTIVE_INTERVAL_MS);
+  assertEquals(30000,TunnelWatchdog.SCREEN_OFF_INTERVAL_MS);
   System.out.println("PASS Tehran daylight and five-second VPN-only live ping");
  }
 }

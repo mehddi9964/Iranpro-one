@@ -45,9 +45,10 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  private static synchronized void setupCore(Context context)throws Exception{
   if(setupDone)return;File base=new File(context.getFilesDir(),"core");File work=new File(base,"work");File temp=new File(context.getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
   go.Seq.setContext(context.getApplicationContext());
-  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.28");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
+  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.29");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
  }
  private ConnectivityManager cm;
+ private BroadcastReceiver screenReceiver;
  private ConnectivityManager.NetworkCallback netCallback,verificationCallback;
  private volatile Network underlying;
  private volatile InterfaceUpdateListener netListener;
@@ -55,6 +56,8 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   try{verificationCallback=new ConnectivityManager.NetworkCallback(){@Override public void onAvailable(Network n){wakeVerification();}@Override public void onLost(Network n){wakeVerification();}};
    cm.registerNetworkCallback(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_VPN).removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),verificationCallback);
   }catch(RuntimeException ignored){verificationCallback=null;}
+  screenReceiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){wakeVerification();}};
+  try{IntentFilter f=new IntentFilter();f.addAction(Intent.ACTION_SCREEN_ON);f.addAction(Intent.ACTION_SCREEN_OFF);if(Build.VERSION.SDK_INT>=33)registerReceiver(screenReceiver,f,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(screenReceiver,f);}catch(RuntimeException ignored){screenReceiver=null;}
  }
  private void wakeVerification(){synchronized(networkWake){networkEpoch++;networkWake.notifyAll();}}
  private void status(String s,String d){if(!s.equals(state)||!d.equals(detail))logEvent(d);state=s;detail=d;try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(17,notification(d));}catch(Exception ignored){}}
@@ -114,14 +117,14 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   return n;
  }
  private void verifyLoop(long g){
-  int misses=0;boolean everVerified=false;
+  int misses=0;boolean everVerified=false;final TunnelWatchdog policy=new TunnelWatchdog();
   while(!stopping&&g==generation){
    long epoch; synchronized(networkWake){epoch=networkEpoch;}
-   int code=-1;long before=0;Network vpn=null;
+   int code=-1;long before=0,probeStart=SystemClock.elapsedRealtime();Network vpn=null;
    try{
     vpn=awaitVpn(g,!everVerified&&misses==0);if(stopping||g!=generation)return;
     if(vpn!=null){before=SystemClock.elapsedRealtime();HttpURLConnection c=(HttpURLConnection)vpn.openConnection(new URL("https://www.gstatic.com/generate_204"));try{
-     int timeout=StartupPolicy.timeoutMs(everVerified);c.setConnectTimeout(timeout);c.setReadTimeout(timeout);c.setInstanceFollowRedirects(false);c.setUseCaches(false);code=c.getResponseCode();
+     int timeout=everVerified?TunnelWatchdog.PROBE_TIMEOUT_MS:StartupPolicy.timeoutMs(false);c.setConnectTimeout(timeout);c.setReadTimeout(timeout);c.setInstanceFollowRedirects(false);c.setUseCaches(false);code=c.getResponseCode();
     }finally{c.disconnect();}}
    }catch(InterruptedException e){Thread.currentThread().interrupt();return;}catch(Exception ignored){}
    if(g!=generation||stopping)return;
@@ -133,7 +136,11 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
    }
    latencyMs=code==204?SystemClock.elapsedRealtime()-before:-1;misses=code==204?0:Math.min(4,misses+1);
    status(verifiedState(code),code==204?"متصل • اینترنت تأیید شد":"تونل فعال • بررسی مجدد اینترنت…");
-   long delay=code==204?(appliedSmart?AdaptiveNetwork.recommend(AdaptiveNetwork.read(this)).verifySeconds:60)*1000L:StartupPolicy.retryMs(everVerified,misses,vpn!=null);
+   // Service-owned watchdog continues when the UI is paused or another app is open.
+   boolean interactive=true;try{PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);if(pm!=null)interactive=pm.isInteractive();}catch(RuntimeException ignored){}
+   long now=SystemClock.elapsedRealtime();boolean refresh=policy.record(code==204,everVerified,physical()!=null,now);
+   if(refresh&&!stopping&&g==generation){logEvent("بررسی مجدد مسیر شبکه پس از دو خطای متوالی");announce();}
+   long delay=everVerified?TunnelWatchdog.delayMs(code==204,interactive,misses,now-probeStart):StartupPolicy.retryMs(false,misses,vpn!=null);
    try{synchronized(networkWake){if(!stopping&&g==generation&&epoch==networkEpoch)networkWake.wait(delay);}}catch(InterruptedException e){return;}
   }
  }
@@ -147,7 +154,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   closeMonitor();
  }
  @Override public void onRevoke(){end();}
- @Override public void onDestroy(){stopping=true;generation++;if(verificationCallback!=null){try{cm.unregisterNetworkCallback(verificationCallback);}catch(Exception ignored){}verificationCallback=null;}verifier.shutdownNow();subscriptionWorker.shutdownNow();worker.execute(()->{closeCore();if(!"error".equals(state)){state="idle";detail="متصل نیست";}});worker.shutdown();super.onDestroy();}
+ @Override public void onDestroy(){stopping=true;generation++;if(screenReceiver!=null){try{unregisterReceiver(screenReceiver);}catch(RuntimeException ignored){}screenReceiver=null;}if(verificationCallback!=null){try{cm.unregisterNetworkCallback(verificationCallback);}catch(Exception ignored){}verificationCallback=null;}verifier.shutdownNow();subscriptionWorker.shutdownNow();worker.execute(()->{closeCore();if(!"error".equals(state)){state="idle";detail="متصل نیست";}});worker.shutdown();super.onDestroy();}
  private static StringIterator strings(List<String> list){return new StringIterator(){int i=0;public boolean hasNext(){return i<list.size();}public String next(){return list.get(i++);}public int len(){return list.size()-i;}};}
  private static void addresses(Builder b,RoutePrefixIterator it){while(it!=null&&it.hasNext()){RoutePrefix r=it.next();b.addAddress(r.address(),r.prefix());}}
  @Override public int openTun(TunOptions opt)throws Exception{
