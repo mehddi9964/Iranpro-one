@@ -1,6 +1,7 @@
 package ir.pro.iranpro;
 
 import java.io.Closeable;
+import java.net.URI;
 import java.util.*;
 import java.util.concurrent.atomic.*;
 import org.json.*;
@@ -23,6 +24,31 @@ final class BondClient implements Closeable {
   if(selected>=0&&selected<profiles.size()){indices.add(selected);seen.add(profiles.get(selected).outbound.toString());}
   for(int i=0;i<profiles.size();i++)if(seen.add(profiles.get(i).outbound.toString()))indices.add(i);
   int[] out=new int[indices.size()];for(int i=0;i<out.length;i++)out[i]=indices.get(i);return out;
+ }
+ /** Resolve the active HTTPS subscription, never persist or display its bearer UUID. */
+ static Config subscription(String source,ArrayList<Profiles.Profile> profiles,int selected)throws Exception {
+  URI u=new URI(source.trim());String host=u.getHost();
+  if(!"https".equalsIgnoreCase(u.getScheme())||host==null||u.getUserInfo()!=null)throw new IllegalArgumentException("HTTPS Hiddify subscription required");
+  String id=null;
+  for(String segment:u.getPath().split("/"))if(segment.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")){
+   if(id!=null)throw new IllegalArgumentException("Ambiguous subscription UUID");
+   id=UUID.fromString(segment).toString();
+  }
+  if(id==null)throw new IllegalArgumentException("Subscription UUID missing");
+  int[] all=nodes(profiles,selected);if(all==null)throw new IllegalArgumentException("No configurations");
+  int port;
+  if(selected>=0&&selected<profiles.size())port=profiles.get(selected).port;
+  else {
+   Map<Integer,Integer> counts=new LinkedHashMap<>();
+   for(int i:all){int p=profiles.get(i).port;counts.put(p,counts.getOrDefault(p,0)+1);}
+   port=profiles.get(all[0]).port;
+   for(Map.Entry<Integer,Integer> e:counts.entrySet())if(e.getValue()>counts.get(port))port=e.getKey();
+  }
+  return new Config(host,port,"495042322d555345522d555549443121"+id.replace("-",""));
+ }
+ static int[] subscriptionNodes(ArrayList<Profiles.Profile> profiles,int selected,int port){
+  int[] all=nodes(profiles,selected);if(all==null)return new int[0];
+  return Arrays.stream(all).filter(i->profiles.get(i).port==port).limit(200).toArray();
  }
  final Config config;final int[] nodes;final int selected;
  final AtomicLongArray up=new AtomicLongArray(2),down=new AtomicLongArray(2);
