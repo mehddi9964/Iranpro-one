@@ -14,7 +14,7 @@ final class SubscriptionMonitor {
   Target(String id,String url){this.id=id;this.url=url;}
  }
  static final class Result {
-  final String id; final Profiles.Quota quota; final long baseline; final String message;
+  final String id; final Profiles.Quota quota; final long baseline; final String message; final long checkedAt=System.currentTimeMillis();
   Result(String id,Profiles.Quota quota,long baseline,String message){this.id=id;this.quota=quota;this.baseline=baseline;this.message=message;}
  }
  static volatile Result latest;

@@ -118,7 +118,7 @@ public final class MainActivity extends Activity {
     Profiles.Profile restore=previous;if(!refresh&&existing!=null){ArrayList<Profiles.Profile> old=AccountBook.nodes(existing);int pos=existing.optInt("selected",-1);if(pos>=0&&pos<old.size())restore=old.get(pos);}
     int index=Profiles.restoredIndex(restore,parsed);snapshot.put("selected",index);
     next.put(snapshot,oldId,name,tier,orderId,!automatic||next.active()==null);ProfileStore.saveBook(this,next.root);
-    ui.post(()->{if(destroyed)return;if(progress!=null)progress.dismiss();busy=false;try{book=next;applyAccount();shownQuota=SubscriptionMonitor.latest;if(!profiles.isEmpty())IranVpnService.prewarm(this);}catch(Exception e){storageLocked=true;toast("بازیابی ناموفق بود");return;}importDraft="";if(importField!=null)importField.setText("");if(order!=null){try{JSONObject current=findOrder(order.optString("id"));if(current!=null){current.put("imported",true);saveOrder(current);}}catch(Exception ignored){}}
+    ui.post(()->{if(destroyed)return;if(progress!=null)progress.dismiss();busy=false;try{book=next;applyAccount();shownQuota=null;if(!profiles.isEmpty())IranVpnService.prewarm(this);}catch(Exception e){storageLocked=true;toast("بازیابی ناموفق بود");return;}importDraft="";if(importField!=null)importField.setText("");if(order!=null){try{JSONObject current=findOrder(order.optString("id"));if(current!=null){current.put("imported",true);saveOrder(current);}}catch(Exception ignored){}}
      if(!automatic||tab==4||tab==9||tab==0)go(0);else render();toast(order!=null?"اشتراک تأیید شد و به حساب‌ها اضافه شد":parsed.size()+" کانفیگ به اشتراک اضافه شد");});
    }catch(Throwable e){ui.post(()->{if(destroyed)return;if(progress!=null)progress.dismiss();busy=false;if(refresh)checkQuota(false);else if(!automatic)toast("دریافت یا ذخیره اشتراک ناموفق بود؛ ظرفیت حساب‌ها و لینک را بررسی کنید.");});}
   });
@@ -381,7 +381,7 @@ public final class MainActivity extends Activity {
   progressTo(volumeBar,volume,volume==0?0xffff8494:CYAN);progressTo(daysBar,daysPercent,daysPercent==0?0xffff8494:CONNECTED);
   quotaStatus.setText(ended?(quota.total>0&&quota.remaining()==0?"حجم اشتراک تمام شده":"اعتبار اشتراک تمام شده"):profiles.isEmpty()?"بدون اشتراک":SubscriptionMonitor.known(quota)?"اشتراک ثبت شده":"اطلاعات حجم از پنل دریافت نشده");
   quotaStatus.setTextColor(ended?0xffff8494:SubscriptionMonitor.known(quota)?CONNECTED:MUTED);
-  boolean failed=shownQuota!=null&&shownQuota.quota==null;
+  boolean failed=shownQuota!=null&&shownQuota.quota==null&&shownQuota.checkedAt>=quota.updated&&book!=null&&shownQuota.id.equals(book.activeId());
   quotaFresh.setText(checkingQuota?"در حال بررسی حجم و اعتبار…":failed?shownQuota.message:quota.updated>0?"آخرین بررسی: "+android.text.format.DateUtils.formatDateTime(this,quota.updated,android.text.format.DateUtils.FORMAT_SHOW_TIME|android.text.format.DateUtils.FORMAT_SHOW_DATE):"اطلاعات هنوز دریافت نشده");
   refreshMain.setText(checkingQuota?"در حال به‌روزرسانی…":"↻  به‌روزرسانی اشتراک");refreshMain.setEnabled(!busy&&!checkingQuota);
  }
