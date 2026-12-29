@@ -250,7 +250,7 @@ public final class MainActivity extends Activity {
     if(bondSettings!=null){
      int[] pair=BondClient.nodes(profiles,selected);
      if(pair==null){toast("کانفیگ Eco برای Bonding پیدا نشد");return;}
-     BondClient.Config bc=BondClient.Config.from(bondSettings);candidate=new BondClient(bc,pair,selected);config=candidate.routeConfig(config);
+     BondClient.Config bc=BondClient.Config.from(bondSettings);candidate=new BondClient(bc,pair,selected);candidate.smartPingMode=Math.max(0,Math.min(3,pref.getInt("smartPingMode",0)));config=candidate.routeConfig(config);
     }
    }
    IranVpnService.pendingSubscription=subscriptionTarget();IranVpnService.pendingTuning=tuning;IranVpnService.pendingSmart=smart;IranVpnService.pendingDiagnostics=session;IranVpnService.pendingExcluded=new HashSet<>(pref.getStringSet("excluded",Collections.emptySet()));IranVpnService.pendingBond=candidate;IranVpnService.pendingConfig=config;
@@ -382,7 +382,7 @@ public final class MainActivity extends Activity {
  String bondDetails(){
   BondClient b=IranVpnService.bond;if(b==null)return "Bonding فعال نیست";
   b.refresh();StringBuilder text=new StringBuilder("Bonding Eco • "+fa(""+b.config.paths)+" مسیر انتخابی");
-  text.append("\n"+fa("سالم: "+b.healthy.get()+" • سریع: "+b.fastHealthy.get()+" • مسیر واقعی: "+b.activeMax.get()));
+  text.append("\n"+fa("Smart Ping: "+(b.smartPingMode==3?"دستی":"فعال")+" • سقف پویا: "+b.desiredPaths.get()));text.append("\n"+fa("سالم: "+b.healthy.get()+" • سریع: "+b.fastHealthy.get()+" • مسیر واقعی: "+b.activeMax.get()));
   text.append("\n"+fa("جریان سریع: "+b.fastActive.get()+" • جریان فعال: "+b.paired.get()+" • بررسی: "+b.tested.get()+"/"+b.total.get()));
   for(int i=0;i<5;i++){if(b.laneTags.get(i).isEmpty())continue;text.append("\n"+bondLaneLabel(b,i)+" • "+fa("↑ "+bytes(b.up.get(i))+" ↓ "+bytes(b.down.get(i))));}return text.toString();
  }
@@ -469,6 +469,9 @@ public final class MainActivity extends Activity {
   smartNetwork=t("در حال تشخیص شبکه…",16,CYAN,true);add(hero,smartNetwork);space(hero,10);
   LinearLayout stats=adaptive();smartMtu=metric(stats,"اندازه بسته (MTU)","—",CYAN);smartInterval=metric(stats,"تست خودکار سرور","—",CONNECTED);add(hero,stats);space(hero,10);
   smartReason=t("",13,MUTED,false);add(hero,smartReason);space(hero,10);smartApplied=t("",13,GOLD,false);add(hero,smartApplied);space(p,12);
+  LinearLayout pingModeCard=card(p,PANEL,22);heading(pingModeCard,"IranPro Core • Smart Ping","تغییر خودکار سقف مسیر برای اتصال‌های جدید؛ بدون قطع جریان‌های فعال");
+  Spinner pingMode=options(pingModeCard,"حالت باندینگ",new String[]{"هوشمند (خودکار)","کمترین تأخیر","سرعت تطبیقی","دستی"},Math.max(0,Math.min(3,pref.getInt("smartPingMode",0))));
+  add(pingModeCard,t("در Eco و هنگام فعال بودن Bonding اعمال می‌شود. سقف مسیر همان تعداد انتخاب‌شده در تنظیمات Bonding است.",12,MUTED,false));space(p,12);
   LinearLayout manual=card(p,PANEL,22);heading(manual,"تنظیمات پیشرفته","با خاموش کردن حالت هوشمند، کنترل دستی MTU و فاصله تست فعال می‌شود.");
   Spinner dns=options(manual,"DNS رمزگذاری‌شده داخل تونل",new String[]{"Cloudflare 1.1.1.1","Google 8.8.8.8"},pref.getBoolean("google",false)?1:0);
   int mtu=pref.getInt("mtu",1400),mins=pref.getInt("minutes",5);
@@ -488,7 +491,7 @@ public final class MainActivity extends Activity {
   add(routing,t("مقصدهای خصوصی مثل مودم و چاپگر خارج از تونل می‌روند.",13,MUTED,false));
   CheckBox region=new CheckBox(this);region.setText("ارسال مستقیم دامنه‌های .ir");region.setTextColor(WHITE);region.setMinHeight(dp(48));region.setChecked(pref.getBoolean("iran",false));add(routing,region);
   add(routing,t("فقط دامنه‌های .ir، نه تمام IPهای ایران. این ترافیک خارج از تونل است.",13,MUTED,false));space(p,12);
-  add(p,button("ذخیره تنظیمات",true,()->{pref.edit().putInt(muxPreference(),Math.max(0,mux.getSelectedItemPosition())).putBoolean("ecoFragment",fragment.isChecked()).putBoolean("smartConnection",smartSwitch.isChecked()).putBoolean("iran",region.isChecked()).putBoolean("lan",local.isChecked()).putBoolean("google",dns.getSelectedItemPosition()==1).putInt("mtu",new int[]{1280,1400,1500}[Math.max(0,manualMtu.getSelectedItemPosition())]).putInt("minutes",new int[]{1,5,10}[Math.max(0,manualMinutes.getSelectedItemPosition())]).apply();toast("تنظیمات برای اتصال بعدی ذخیره شد");go(0);}));
+  add(p,button("ذخیره تنظیمات",true,()->{pref.edit().putInt(muxPreference(),Math.max(0,mux.getSelectedItemPosition())).putBoolean("ecoFragment",fragment.isChecked()).putBoolean("smartConnection",smartSwitch.isChecked()).putInt("smartPingMode",pingMode.getSelectedItemPosition()).putBoolean("iran",region.isChecked()).putBoolean("lan",local.isChecked()).putBoolean("google",dns.getSelectedItemPosition()==1).putInt("mtu",new int[]{1280,1400,1500}[Math.max(0,manualMtu.getSelectedItemPosition())]).putInt("minutes",new int[]{1,5,10}[Math.max(0,manualMinutes.getSelectedItemPosition())]).apply();toast("تنظیمات برای اتصال بعدی ذخیره شد");go(0);}));
   space(p,8);add(p,t("تشخیص شبکه از اطلاعات محلی اندروید انجام می‌شود و تست سرعت خودکار ندارد.",12,MUTED,false));lastSmartPreview=0;updateSmartPreview();
  }
  void appRouting(){

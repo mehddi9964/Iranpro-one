@@ -45,7 +45,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
  private static synchronized void setupCore(Context context)throws Exception{
   if(setupDone)return;File base=new File(context.getFilesDir(),"core");File work=new File(base,"work");File temp=new File(context.getCacheDir(),"core");if(!work.mkdirs()&&!work.isDirectory())throw new IOException();if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException();
   go.Seq.setContext(context.getApplicationContext());
-  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.30");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
+  SetupOptions o=new SetupOptions();o.setBasePath(base.getAbsolutePath());o.setWorkingPath(work.getAbsolutePath());o.setTempPath(temp.getAbsolutePath());o.setFixAndroidStack(true);o.setLogMaxLines(20);o.setDebug(false);o.setAppVersion("1.0.0-beta.31");o.setAppMarketingVersion("IranPro One");Libbox.setup(o);setupDone=true;
  }
  private ConnectivityManager cm;
  private BroadcastReceiver screenReceiver;
@@ -117,7 +117,7 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
   return n;
  }
  private void verifyLoop(long g){
-  int misses=0;boolean everVerified=false;final TunnelWatchdog policy=new TunnelWatchdog();
+  int misses=0;boolean everVerified=false;final TunnelWatchdog policy=new TunnelWatchdog();final SmartPingController smartPing=new SmartPingController(bond);
   while(!stopping&&g==generation){
    long epoch; synchronized(networkWake){epoch=networkEpoch;}
    int code=-1;long before=0,probeStart=SystemClock.elapsedRealtime();Network vpn=null;
@@ -138,8 +138,8 @@ public final class IranVpnService extends VpnService implements PlatformInterfac
    status(verifiedState(code),code==204?"متصل • اینترنت تأیید شد":"تونل فعال • بررسی مجدد اینترنت…");
    // Service-owned watchdog continues when the UI is paused or another app is open.
    boolean interactive=true;try{PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);if(pm!=null)interactive=pm.isInteractive();}catch(RuntimeException ignored){}
-   long now=SystemClock.elapsedRealtime();boolean refresh=policy.record(code==204,everVerified,physical()!=null,now);
-   if(refresh&&!stopping&&g==generation){logEvent("بررسی مجدد مسیر شبکه پس از دو خطای متوالی");announce();}
+   long now=SystemClock.elapsedRealtime();if(!stopping&&g==generation)smartPing.sample(latencyMs,now);boolean refresh=policy.record(code==204,everVerified,physical()!=null,now);
+   if(refresh&&!stopping&&g==generation){logEvent("بررسی مجدد مسیر شبکه پس از دو خطای متوالی");announce();smartPing.rescan();}
    long delay=everVerified?TunnelWatchdog.delayMs(code==204,interactive,misses,now-probeStart):StartupPolicy.retryMs(false,misses,vpn!=null);
    try{synchronized(networkWake){if(!stopping&&g==generation&&epoch==networkEpoch)networkWake.wait(delay);}}catch(InterruptedException e){return;}
   }

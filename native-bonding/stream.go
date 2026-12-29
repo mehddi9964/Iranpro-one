@@ -19,6 +19,7 @@ const fastWindow = 8*1024*1024
 const ackFrame uint32 = 0xffffffff
 const finAck uint32 = 0xfffffffe
 const idle = 120*time.Second
+const laneReadIdle = 10*time.Minute
 
 type frame struct { offset uint64; data []byte; lane int; control uint32 }
 type counters struct { up, down [5]atomic.Uint64 }
@@ -68,7 +69,7 @@ func writeControl(c net.Conn,offset uint64,kind uint32)error{
  _=c.SetWriteDeadline(time.Now().Add(idle));return fullWrite(c,p[:])
 }
 func readFrame(c net.Conn,maxChunk int,fast bool)(frame,error){
- var p [12]byte;_ = c.SetReadDeadline(time.Now().Add(idle));if _,e:=io.ReadFull(c,p[:]);e!=nil{return frame{},e}
+ var p [12]byte;_ = c.SetReadDeadline(time.Now().Add(laneReadIdle));if _,e:=io.ReadFull(c,p[:]);e!=nil{return frame{},e}
  n:=binary.BigEndian.Uint32(p[8:]);if fast&&(n==ackFrame||n==finAck){return frame{offset:binary.BigEndian.Uint64(p[:]),control:n},nil};if n>uint32(maxChunk){return frame{},errors.New("frame length")}
  f:=frame{offset:binary.BigEndian.Uint64(p[:]),data:make([]byte,int(n))};_,e:=io.ReadFull(c,f.data);return f,e
 }

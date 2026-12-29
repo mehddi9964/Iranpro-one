@@ -1,4 +1,4 @@
-use jni::{JNIEnv, objects::{JClass,JIntArray,JFloatArray}, sys::{jint,jintArray,jfloat,jlong,jboolean}};
+use jni::{JNIEnv, objects::{JClass,JIntArray,JFloatArray,JLongArray}, sys::{jint,jintArray,jfloat,jlong,jboolean,jlongArray}};
 use std::f64::consts::PI;
 
 fn channel(p:i32,shift:u32)->f64 { ((p as u32 >> shift)&255) as f64 }
@@ -64,4 +64,13 @@ fn delay(ok:bool,interactive:bool,misses:i32,elapsed:i64)->i64{
   assert_eq!(solar(15,720,210),16);assert_eq!(solar(15,0,210),0);
   assert_eq!(delay(true,true,0,250),4750);assert_eq!(delay(false,false,3,2000),13000);
  }
+}
+
+#[no_mangle] pub extern "system" fn Java_ir_pro_iranpro_RustEngine_smartNative(env:JNIEnv,_:JClass,state:JLongArray,mode:jint,now:jlong,latency:jlong,bps:jlong,failures:jlong,healthy:jint,limit:jint)->jlongArray {
+    let run=||->jni::errors::Result<jlongArray>{
+        if env.get_array_length(&state)?!=6{return Ok(std::ptr::null_mut());}
+        let mut prev=[0i64;6];env.get_long_array_region(&state,0,&mut prev)?;
+        let result=iranpro_core::step(iranpro_core::State::from_wire(prev),iranpro_core::Mode::from_wire(mode),iranpro_core::Sample{now_ms:now,latency_ms:latency,bytes_per_sec:bps,failures,healthy:healthy as i64,limit:limit as i64}).wire();
+        let arr=env.new_long_array(6)?;env.set_long_array_region(&arr,0,&result)?;Ok(arr.into_raw())
+    };run().unwrap_or(std::ptr::null_mut())
 }

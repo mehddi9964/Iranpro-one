@@ -41,6 +41,7 @@ type Options struct {
  Outbounds []string `json:"outbounds"`
  Fallback string `json:"fallback,omitempty"`
  MaxPaths int `json:"max_paths,omitempty"`
+ SmartPing bool `json:"smart_ping,omitempty"`
 }
 type dialFunc func(context.Context,string,M.Socksaddr)(net.Conn,error)
 type metrics struct {
@@ -54,14 +55,20 @@ type metrics struct {
  healthy,v3Healthy,activeMax,fastHealthy int
  flowCounts [6]int
  activePaths,fastActive atomic.Int64
+ desired atomic.Int32
+ maxPaths int
+ scanNow chan struct{}
 }
 var latest atomic.Pointer[metrics]
 func (s *metrics) set(i int,value string){s.mu.Lock();s.lanes[i]=value;s.mu.Unlock()}
+// SetPaths only changes new flows; existing sessions remain untouched.
+func SetPaths(n int32){if s:=latest.Load();s!=nil{s.desired.Store(int32(max(2,min(s.maxPaths,int(n)))))}}
+func Refresh(){if s:=latest.Load();s!=nil{select{case s.scanNow<-struct{}{}:default:}}}
 func Status()string{
  s:=latest.Load();if s==nil{return "{}"}
  s.mu.Lock();lanes,tags,pings,tested,total,healthy,v3Healthy,activeMax,fastHealthy:=s.lanes,s.selected,s.pings,s.tested,s.total,s.healthy,s.v3Healthy,s.activeMax,s.fastHealthy;s.mu.Unlock()
- b,_:=json.Marshal(struct{Lanes [5]string `json:"lanes"`; Tags [5]string `json:"tags"`; Pings [5]int64 `json:"pings"`; Tested,Total,Healthy,V3Healthy,ActiveMax,FastHealthy int; Up,Down [5]uint64; Active,Failures,Fallback,ActivePaths,FastActive int64}{
- lanes,tags,pings,tested,total,healthy,v3Healthy,activeMax,fastHealthy,[5]uint64{s.up[0].Load(),s.up[1].Load(),s.up[2].Load(),s.up[3].Load(),s.up[4].Load()},[5]uint64{s.down[0].Load(),s.down[1].Load(),s.down[2].Load(),s.down[3].Load(),s.down[4].Load()},s.active.Load(),s.failures.Load(),s.fallback.Load(),s.activePaths.Load(),s.fastActive.Load()})
+ b,_:=json.Marshal(struct{Lanes [5]string `json:"lanes"`; Tags [5]string `json:"tags"`; Pings [5]int64 `json:"pings"`; Tested,Total,Healthy,V3Healthy,ActiveMax,FastHealthy int; DesiredPaths int32; Up,Down [5]uint64; Active,Failures,Fallback,ActivePaths,FastActive int64}{
+ lanes,tags,pings,tested,total,healthy,v3Healthy,activeMax,fastHealthy,s.desired.Load(),[5]uint64{s.up[0].Load(),s.up[1].Load(),s.up[2].Load(),s.up[3].Load(),s.up[4].Load()},[5]uint64{s.down[0].Load(),s.down[1].Load(),s.down[2].Load(),s.down[3].Load(),s.down[4].Load()},s.active.Load(),s.failures.Load(),s.fallback.Load(),s.activePaths.Load(),s.fastActive.Load()})
  return string(b)
 }
 type Outbound struct {
@@ -110,7 +117,10 @@ func NewOutbound(ctx context.Context,_ adapter.Router,_ log.ContextLogger,tag st
  deps:=append([]string(nil),opt.Outbounds...);if !seen[fallback]{deps=append(deps,fallback)}
  if opt.MaxPaths==0{opt.MaxPaths=2};if opt.MaxPaths<2||opt.MaxPaths>5{return nil,errors.New("invalid max paths")}
  life,cancel:=context.WithCancel(ctx)
- return &Outbound{Adapter:outbound.NewAdapter(Type,tag,[]string{N.NetworkTCP},deps),manager:service.FromContext[adapter.OutboundManager](ctx),tags:opt.Outbounds,fallbackTag:fallback,host:opt.Server,port:opt.ServerPort,token:secret,stats:&metrics{lanes:[5]string{"probing","probing"},pings:[5]int64{-1,-1,-1,-1,-1},total:len(opt.Outbounds)},ctx:life,cancel:cancel,maxPaths:opt.MaxPaths,permits:make(chan struct{},12),scanNow:make(chan struct{},1),firstScan:make(chan struct{})},nil
+ scan:=make(chan struct{},1)
+ stats:=&metrics{lanes:[5]string{"probing","probing"},pings:[5]int64{-1,-1,-1,-1,-1},total:len(opt.Outbounds),maxPaths:opt.MaxPaths,scanNow:scan}
+ stats.desired.Store(int32(opt.MaxPaths));if opt.SmartPing{stats.desired.Store(2)}
+ return &Outbound{Adapter:outbound.NewAdapter(Type,tag,[]string{N.NetworkTCP},deps),manager:service.FromContext[adapter.OutboundManager](ctx),tags:opt.Outbounds,fallbackTag:fallback,host:opt.Server,port:opt.ServerPort,token:secret,stats:stats,ctx:life,cancel:cancel,maxPaths:opt.MaxPaths,permits:make(chan struct{},12),scanNow:scan,firstScan:make(chan struct{})},nil
 }
 func (o *Outbound) Start(stage adapter.StartStage,scope *adapter.Scope)error{
  switch stage{
@@ -162,7 +172,7 @@ func (o *Outbound) scan(){
    sort.SliceStable(good,func(i,j int)bool{if good[i].fast!=good[j].fast{return good[i].fast};if o.maxPaths>2&&good[i].v3!=good[j].v3{return good[i].v3};return good[i].ms<good[j].ms})
    if len(good)>o.maxPaths{good=good[:o.maxPaths]}
    o.selection.Store(&routeSelection{good:append([]routeScore(nil),good...)})
-   if enough(good,o.maxPaths){o.firstReady.Do(func(){close(o.firstScan)})}
+   if len(good)>=2{o.firstReady.Do(func(){close(o.firstScan)})}
   }
  }
  o.selection.Store(&routeSelection{good:append([]routeScore(nil),good...)})
@@ -182,11 +192,11 @@ func (o *Outbound) DialContext(ctx context.Context,network string,destination M.
   return o.fallbackOutbound.DialContext(ctx,network,destination)
  }
  if destination.Port!=80&&destination.Port!=443{return fallback()}
- if s:=o.selection.Load();s==nil||!enough(s.good,o.maxPaths){timer:=time.NewTimer(5500*time.Millisecond);defer timer.Stop();select{case <-o.firstScan:case <-timer.C:case <-ctx.Done():return nil,ctx.Err()}}
+ if s:=o.selection.Load();s==nil||len(s.good)<2{timer:=time.NewTimer(5500*time.Millisecond);defer timer.Stop();select{case <-o.firstScan:case <-timer.C:case <-ctx.Done():return nil,ctx.Err()}}
  sel:=o.selection.Load();if sel==nil||len(sel.good)<2||time.Now().UnixNano()<o.retries.Load(){return fallback()}
  select{case o.permits<-struct{}{}:default:return fallback()}
  flow,cancel:=context.WithCancel(o.ctx)
- routes:=chosen(sel.good,o.maxPaths);count:=len(routes);fast:=fastCount(routes)==count
+ want:=max(2,min(o.maxPaths,int(o.stats.desired.Load())));routes:=chosen(sel.good,want);count:=len(routes);fast:=fastCount(routes)==count
  // Cap live lane sockets across all flows; reduce the number of paths under load.
  o.laneMu.Lock();if o.fastFlows>=4{fast=false};budget:=24;if fast{budget=40};count=min(count,budget-o.lanesInUse);if count<2{o.laneMu.Unlock();cancel();<-o.permits;return fallback()};o.lanesInUse+=count;if fast{o.fastFlows++};o.laneMu.Unlock()
  release:=func(){o.laneMu.Lock();o.lanesInUse-=count;if fast{o.fastFlows--};o.laneMu.Unlock();<-o.permits}

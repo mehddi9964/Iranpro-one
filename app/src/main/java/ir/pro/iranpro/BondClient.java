@@ -26,12 +26,13 @@ final class BondClient implements Closeable {
   for(int i=0;i<profiles.size();i++)if(seen.add(profiles.get(i).outbound.toString()))indices.add(i);
   int[] out=new int[indices.size()];for(int i=0;i<out.length;i++)out[i]=indices.get(i);return out;
  }
- final Config config;final int[] nodes;final int selected;
+ final Config config;final int[] nodes;final int selected; int smartPingMode=3;
  final AtomicLongArray up=new AtomicLongArray(5),down=new AtomicLongArray(5);
  final AtomicLong tested=new AtomicLong(),total=new AtomicLong();
  final AtomicReferenceArray<String> laneTags=new AtomicReferenceArray<>(new String[]{"","","","",""});
  final AtomicLongArray pings=new AtomicLongArray(new long[]{-1,-1,-1,-1,-1});
  final AtomicLong activePaths=new AtomicLong(),activeMax=new AtomicLong(),healthy=new AtomicLong(),v3Healthy=new AtomicLong(),fastHealthy=new AtomicLong(),fastActive=new AtomicLong();
+ final AtomicLong desiredPaths=new AtomicLong();
  final AtomicLong paired=new AtomicLong(),failures=new AtomicLong(),fallback=new AtomicLong();
  final AtomicReferenceArray<String> laneStatus=new AtomicReferenceArray<>(new String[]{"آماده","آماده","آماده","آماده","آماده"});
  BondClient(Config c,int[] n,int selected){config=c;nodes=n.clone();this.selected=selected;}
@@ -40,13 +41,13 @@ final class BondClient implements Closeable {
   JSONObject root=new JSONObject(base);JSONArray outs=root.getJSONArray("outbounds");Set<String> tags=new HashSet<>();
   for(int i=0;i<outs.length();i++)tags.add(outs.getJSONObject(i).optString("tag"));
   JSONArray candidates=new JSONArray();for(int i=0;i<nodes.length;i++){if(!tags.contains(tag(i)))throw new IllegalArgumentException("Bond route");candidates.put(tag(i));}
-  outs.put(Profiles.obj("type","iranpro-bond","tag","eco-bond","server",config.host,"server_port",config.port,"token",config.token,"outbounds",candidates,"fallback","proxy","max_paths",config.paths));
+  outs.put(Profiles.obj("type","iranpro-bond","tag","eco-bond","server",config.host,"server_port",config.port,"token",config.token,"outbounds",candidates,"fallback","proxy","max_paths",config.paths,"smart_ping",smartPingMode!=3));
   root.getJSONObject("route").getJSONArray("rules").put(Profiles.obj("network","tcp","port",Profiles.array(80,443),"action","route","outbound","eco-bond"));return root.toString();
  }
  void refresh(){
   try{
    JSONObject s=new JSONObject(Libbox.iranProBondStatus());
-   paired.set(s.optLong("Active"));activePaths.set(s.optLong("ActivePaths"));activeMax.set(s.optLong("ActiveMax"));healthy.set(s.optLong("Healthy"));v3Healthy.set(s.optLong("V3Healthy"));fastHealthy.set(s.optLong("FastHealthy"));fastActive.set(s.optLong("FastActive"));failures.set(s.optLong("Failures"));fallback.set(s.optLong("Fallback"));
+   desiredPaths.set(s.optLong("DesiredPaths",config.paths));paired.set(s.optLong("Active"));activePaths.set(s.optLong("ActivePaths"));activeMax.set(s.optLong("ActiveMax"));healthy.set(s.optLong("Healthy"));v3Healthy.set(s.optLong("V3Healthy"));fastHealthy.set(s.optLong("FastHealthy"));fastActive.set(s.optLong("FastActive"));failures.set(s.optLong("Failures"));fallback.set(s.optLong("Fallback"));
    tested.set(s.optLong("Tested"));total.set(s.optLong("Total"));JSONArray names=s.optJSONArray("tags"),ping=s.optJSONArray("pings");if(names!=null&&ping!=null)for(int i=0;i<5;i++){laneTags.set(i,names.optString(i));pings.set(i,ping.optLong(i,-1));}
    JSONArray lanes=s.optJSONArray("lanes"),u=s.optJSONArray("Up"),d=s.optJSONArray("Down");
    if(lanes!=null&&u!=null&&d!=null)for(int i=0;i<5;i++){laneStatus.set(i,translate(lanes.optString(i)));up.set(i,u.optLong(i));down.set(i,d.optLong(i));}

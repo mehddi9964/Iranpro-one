@@ -6,6 +6,7 @@ edition = "2021"
 crate-type = ["cdylib", "rlib"]
 [dependencies]
 jni = "0.21.1"
+iranpro-core = { path = "../iranpro-core" }
 [profile.release]
 lto = true
 codegen-units = 1

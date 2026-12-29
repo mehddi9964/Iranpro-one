@@ -5,3 +5,6 @@ import "github.com/sagernet/sing-box/protocol/iranprobond"
 
 // IranProBondStatus returns only aggregate counters and stage codes, never credentials.
 func IranProBondStatus() string { return iranprobond.Status() }
+
+func IranProBondSetPaths(n int32) { iranprobond.SetPaths(n) }
+func IranProBondRefresh() { iranprobond.Refresh() }

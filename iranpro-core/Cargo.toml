@@ -1,0 +1,6 @@
+[package]
+name = "iranpro-core"
+version = "1.0.0-alpha.1"
+edition = "2021"
+[lib]
+path = "src/lib.rs"

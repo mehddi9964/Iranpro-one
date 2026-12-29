@@ -7,8 +7,8 @@ android {
   minSdk 26
   targetSdk 34
   ndk { abiFilters 'arm64-v8a' }
-  versionCode 40
-  versionName '1.0.0-beta.30'
+  versionCode 41
+  versionName '1.0.0-beta.31'
  }
  if (System.getenv('IRANPRO_KEYSTORE_FILE')) {
   signingConfigs {
