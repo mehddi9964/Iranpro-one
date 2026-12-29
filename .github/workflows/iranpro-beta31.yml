@@ -1,0 +1,321 @@
+name: IranPro Beta 31 Core 1.0 alpha
+on:
+  push:
+    branches: [beta31-rust-core]
+    paths: ['.github/workflows/iranpro-beta31.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  relay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Test and build Rust relay 0.6
+        run: |
+          set -euo pipefail
+          python -m pip install 'websockets==12.0'
+          cargo test --manifest-path bond-rust/Cargo.toml --release
+          cargo build --manifest-path bond-rust/Cargo.toml --release --features fixture
+          cp bond-rust/target/release/iranpro-bond-rust "$RUNNER_TEMP/fixture-relay"
+          PYTHONPATH="$PWD/bonding" timeout 180 python bond-rust/fixture_base.py "$RUNNER_TEMP/fixture-relay" | tee "$RUNNER_TEMP/bond-rust-bench.txt"
+          cargo build --manifest-path bond-rust/Cargo.toml --release --no-default-features
+          bin=bond-rust/target/release/iranpro-bond-rust
+          python bond-rust/check-production.py "$bin"
+          bash -n bond-rust/update-rust-06.sh
+          mkdir -p "$RUNNER_TEMP/dist"
+          cp "$bin" "$RUNNER_TEMP/dist/iranpro-bond-rust-linux-x86_64"
+          cp bond-rust/update-rust-06.sh "$RUNNER_TEMP/dist/"
+          cp "$RUNNER_TEMP/bond-rust-bench.txt" "$RUNNER_TEMP/dist/"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum iranpro-bond-rust-linux-x86_64 > iranpro-bond-rust-linux-x86_64.sha256
+      - name: Publish verified server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          gh release create iranpro-bond-rust06 iranpro-bond-rust-linux-x86_64 iranpro-bond-rust-linux-x86_64.sha256 update-rust-06.sh bond-rust-bench.txt --target "$GITHUB_SHA" --latest=false --prerelease --title "IranPro Rust Bond relay 0.6" --notes "IPB2/3/4 compatible, jitter-aware scheduling, flow-wide idle timer, stalled ACK detection. Local tests only. No mid-flow lane retransmission. Automatic rollback."
+          gh release view iranpro-bond-rust06 --json url,assets
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: iranpro
+          persist-credentials: false
+      - run: bash iranpro/native-bonding/prepare.sh native-core
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: native-core/go.sum
+      - name: Native Go relay integration
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/iranpro-wss"
+          source "$RUNNER_TEMP/iranpro-wss/bin/activate"
+          python -m pip install --disable-pip-version-check 'websockets==15.0.1'
+          python3 iranpro/bonding/test_nginx_patch.py
+          python3 iranpro/bonding/test_relay.py
+          fixture="$(mktemp -d)"
+          export IRANPRO_BOND_FIXTURE="$fixture"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$fixture/key.pem" -out "$fixture/cert.pem" -days 1 -subj '/CN=relay.test' -addext 'subjectAltName=DNS:relay.test' >/dev/null 2>&1
+          python3 iranpro/bonding/test_relay.py --fixture "$fixture" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; rm -rf "$fixture"' EXIT
+          for i in {1..30}; do [[ -s "$fixture/ports" ]] && break; sleep 1; done
+          test -s "$fixture/ports"
+          cd native-core
+          gofmt -w protocol/iranprobond experimental/libbox/iranpro_bond.go include/registry.go
+          go test -ldflags '-checklinkname=0' -v -count=1 -timeout 120s ./protocol/iranprobond | tee "$RUNNER_TEMP/native-test.log"
+          grep -q 'PASS native direct outbound dialers' "$RUNNER_TEMP/native-test.log"
+          grep -q 'PASS native invalid relay token denied' "$RUNNER_TEMP/native-test.log"
+          grep -q '32 MiB ordered duplex.*fast=true' "$RUNNER_TEMP/native-test.log"
+          go build -trimpath -ldflags '-checklinkname=0' -tags 'with_gvisor,with_quic,with_wireguard,with_utls,http2legacy,badlinkname,tfogo_checklinkname0' -o "$RUNNER_TEMP/sing-box-native" ./cmd/sing-box
+          cd ..
+          export SSL_CERT_FILE="$fixture/cert.pem"
+          python3 - <<'PY'
+          import json,os,pathlib,socket,subprocess,threading,time
+          d=pathlib.Path(os.environ['IRANPRO_BOND_FIXTURE'])
+          wss=int((d/'ports').read_text().split()[0])
+          core=str(pathlib.Path(os.environ['RUNNER_TEMP'],'sing-box-native').resolve())
+          def free():
+              with socket.socket() as s:
+                  s.bind(('127.0.0.1',0));return s.getsockname()[1]
+          ports=[free() for _ in range(7)]
+          assert len(set(ports))==7
+          uid='c29462cd-1167-40b6-a92c-6eed8c92ff60'
+          dns={'servers':[{'type':'hosts','tag':'hosts','predefined':{'relay.test':['127.0.0.1']}}],'final':'hosts'}
+          peer={'log':{'level':'info'},'dns':dns,'route':{'final':'direct','default_domain_resolver':'hosts'},'outbounds':[{'type':'direct','tag':'direct'}],'inbounds':[]}
+          client={'log':{'level':'info'},'inbounds':[{'type':'http','tag':'browser','listen':'127.0.0.1','listen_port':ports[5]}],'outbounds':[],'route':{'final':'bond'}}
+          client['outbounds'].append({'type':'vless','tag':'dead','server':'127.0.0.1','server_port':ports[6],'uuid':uid,'transport':{'type':'ws','path':'/dead'}})
+          for i in range(5):
+              tr={'type':'ws','path':f'/fixture-{i}'}
+              peer['inbounds'].append({'type':'vless','tag':f'vless{i}','listen':'127.0.0.1','listen_port':ports[i],'users':[{'uuid':uid}],'transport':tr})
+              client['outbounds'].append({'type':'vless','tag':f'lane{i}','server':'127.0.0.1','server_port':ports[i],'uuid':uid,'transport':tr})
+          client['outbounds'].append({'type':'iranpro-bond','tag':'bond','server':'relay.test','server_port':wss,'token':'01'*32,'outbounds':['dead','lane0','lane1','lane2','lane3','lane4'],'fallback':'dead','max_paths':5})
+          jobs=[]
+          try:
+              for name,cfg in [('peer',peer),('client',client)]:
+                  p=d/(name+'.json');p.write_text(json.dumps(cfg));log=d/(name+'.log')
+                  with log.open('wb') as f: jobs.append(subprocess.Popen([core,'run','-c',str(p)],stdout=f,stderr=subprocess.STDOUT))
+                  if name=='peer':
+                      for port in ports[:5]:
+                          for attempt in range(40):
+                              try:
+                                  with socket.create_connection(('127.0.0.1',port),.2):pass
+                                  break
+                              except OSError:time.sleep(.25)
+                          else:raise RuntimeError('fixture peer did not start')
+              for _ in range(40):
+                  try:
+                      with socket.create_connection(('127.0.0.1',ports[5]),.2):pass
+                      break
+                  except OSError:time.sleep(.25)
+              assert all(p.poll() is None for p in jobs)
+              time.sleep(2)
+              with socket.create_connection(('127.0.0.1',ports[5]),25) as s:
+                  s.settimeout(60)
+                  s.sendall(b'CONNECT example.test:443 HTTP/1.1\r\nHost: example.test:443\r\n\r\n')
+                  head=b''
+                  while not head.endswith(b'\r\n\r\n'):
+                      part=s.recv(1);assert part;head+=part
+                  assert b' 200 ' in head,head
+                  payload=os.urandom(16*1024*1024);err=[]
+                  def send():
+                      try:s.sendall(payload);s.shutdown(socket.SHUT_WR)
+                      except Exception as e:err.append(e)
+                  t=threading.Thread(target=send);t.start();recv=bytearray()
+                  while len(recv)<len(payload):
+                      part=s.recv(65536)
+                      if not part:break
+                      recv.extend(part)
+                  t.join(20);assert not err and recv==payload,(err,len(recv))
+              log=(d/'peer.log').read_text()
+              assert all(log.count(f'inbound/vless[vless{i}]')>=2 for i in range(5)),log
+              print('PASS automatic selection skips dead first candidate and transfers 16 MiB through five real VLESS WebSocket outbounds')
+          finally:
+              for p in jobs:p.terminate()
+              for p in jobs:
+                  try:p.wait(5)
+                  except subprocess.TimeoutExpired:p.kill()
+              for log in d.glob('*.log'):print(log.name,log.read_text()[-6000:])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-core-cli
+          path: ${{ runner.temp }}/sing-box-native
+          compression-level: 0
+  core-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        go_arch: [arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: iranpro
+          persist-credentials: false
+      - run: bash iranpro/native-bonding/prepare.sh native-core
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: native-core/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r28
+      - name: Build native libbox for Android ABI
+        working-directory: native-core
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          GO_ARCH: ${{ matrix.go_arch }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK/licenses"
+          if [[ ! -f "$SDK/licenses/android-sdk-license" ]]; then printf '\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' > "$SDK/licenses/android-sdk-license"; fi
+          export ANDROID_HOME="$SDK"
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          git init -q
+          git -c user.email=build@example.invalid -c user.name=IranPro add .
+          git -c user.email=build@example.invalid -c user.name=IranPro commit -qm "IranPro native core"
+          git tag v1.14.11-iranpro.24
+          make lib_install
+          go run ./cmd/internal/build_libbox -target android -platform "android/$GO_ARCH"
+          test -s libbox.aar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libbox-${{ matrix.go_arch }}
+          path: native-core/libbox.aar
+          compression-level: 0
+          if-no-files-found: error
+  signed:
+    needs: [verify, core-android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: iranpro
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: libbox-*
+          path: aars
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-core-cli
+          path: core-cli
+      - name: Install native ARM64 AAR
+        run: |
+          set -euo pipefail
+          mkdir -p iranpro/app/libs
+          cp aars/libbox-arm64/libbox.aar iranpro/app/libs/libbox.aar
+          unzip -p iranpro/app/libs/libbox.aar jni/arm64-v8a/libbox.so >/dev/null
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+      - name: Build Flutter release AAR
+        working-directory: iranpro
+        run: |
+          set -euo pipefail
+          flutter create --template=module --org ir.pro.iranpro --project-name=iranpro_ui "$RUNNER_TEMP/iranpro_ui"
+          cp flutter-ui/lib/main.dart "$RUNNER_TEMP/iranpro_ui/lib/main.dart"
+          cd "$RUNNER_TEMP/iranpro_ui"
+          flutter pub get
+          flutter analyze lib/main.dart
+          flutter build aar --no-debug --no-profile --target-platform android-arm64
+          repo="$RUNNER_TEMP/iranpro_ui/build/host/outputs/repo"
+          pom="$(find "$repo" -name 'flutter_release-*.pom' -print -quit)"
+          test -n "$pom"
+          coordinate="$(python3 -c 'import sys,xml.etree.ElementTree as E;r=E.parse(sys.argv[1]).getroot();print(":".join(r.find("{*}"+x).text for x in ("groupId","artifactId","version")))' "$pom")"
+          echo "IRANPRO_FLUTTER_REPO=$repo" >> "$GITHUB_ENV"
+          echo "IRANPRO_FLUTTER_COORD=$coordinate" >> "$GITHUB_ENV"
+      - name: Compile Rust native compute and run tests
+        working-directory: iranpro
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [[ ! -d "$ndk/toolchains" ]]; then ndk="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"; fi
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          test -x "$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+          cargo test --manifest-path iranpro-core/Cargo.toml --release
+          cargo test --manifest-path rust-mobile/Cargo.toml --release
+          cargo build --manifest-path rust-mobile/Cargo.toml --release --target aarch64-linux-android
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp rust-mobile/target/aarch64-linux-android/release/libiranpro_mobile.so app/src/main/jniLibs/arm64-v8a/
+      - name: Install Android SDK and run tests
+        working-directory: iranpro
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          if [[ ! -d "$SDK/platforms/android-34" || ! -d "$SDK/build-tools/34.0.0" ]]; then
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" 'platforms;android-34' 'build-tools;34.0.0'
+          fi
+          if [[ ! -d "$SDK/platforms/android-35" ]]; then "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" 'platforms;android-35'; fi
+          gradle :app:assembleDebug :app:testDebugUnitTest
+          unzip -p app/build/outputs/apk/debug/app-debug.apk lib/arm64-v8a/libiranpro_mobile.so >/dev/null
+          unzip -p app/build/outputs/apk/debug/app-debug.apk lib/arm64-v8a/libflutter.so >/dev/null
+          unzip -p app/build/outputs/apk/debug/app-debug.apk lib/arm64-v8a/libapp.so >/dev/null
+          grep -q 'PASS native Bonding outbound' app/build/test-results/testDebugUnitTest/TEST-ir.pro.iranpro.BondTest.xml
+          grep -q 'PASS subscription quota, 10-minute schedule policy, validated exit location and geographic arc' app/build/test-results/testDebugUnitTest/TEST-ir.pro.iranpro.SubscriptionMonitorTest.xml
+          grep -q 'PASS globe-only connection controls and separate logs at four screen sizes and six states' app/build/test-results/testDebugUnitTest/TEST-ir.pro.iranpro.SubscriptionMonitorTest.xml
+          grep -q 'PASS Tehran daylight and five-second VPN-only live ping' app/build/test-results/testDebugUnitTest/TEST-ir.pro.iranpro.Dashboard27Test.xml
+          grep -q 'PASS verified destination flag mapping, destination change, fade and reduced motion' app/build/test-results/testDebugUnitTest/TEST-ir.pro.iranpro.DestinationBadgeTest.xml
+          grep -q 'PASS background VPN watchdog schedule, failure threshold and refresh cooldown' app/build/test-results/testDebugUnitTest/TEST-ir.pro.iranpro.TunnelWatchdogTest.xml
+          chmod +x ../core-cli/sing-box-native
+          python3 tests/loop.py ../core-cli/sing-box-native
+          for config in app/build/fixture/bond-native-*.json; do ../core-cli/sing-box-native check -c "$config"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beta31-ui-previews
+          path: iranpro/app/build/atlas-preview/*.png
+          if-no-files-found: warn
+      - name: Sign ARM64 test APK with exact existing certificate
+        env:
+          KEYSTORE_B64: ${{ secrets.IRANPRO_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          apk=iranpro/app/build/outputs/apk/debug/app-debug.apk
+          out=IranPro-One-Beta31-arm64-v8a.apk
+          signer="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          unzip -p "$apk" lib/arm64-v8a/libbox.so >/dev/null
+          if [[ -z "$KEYSTORE_B64" ]]; then echo "::error::Existing signing key secret IRANPRO_KEYSTORE_B64 is required; no incompatible APK will be published"; exit 1;fi
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/iranpro-signing.jks"
+          trap 'rm -f "$RUNNER_TEMP/iranpro-signing.jks"' EXIT
+          "$signer" sign --ks "$RUNNER_TEMP/iranpro-signing.jks" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$out" "$apk"
+          "$signer" verify --print-certs "$out" | tee /tmp/iranpro-cert.txt
+          grep -qi 'certificate SHA-256 digest: dd1eb1bbbc5fc78bee31805ad741152a759da032f4829df8372ed457507e20b2' /tmp/iranpro-cert.txt
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$out" | grep -F "versionCode='41'"
+          sha256sum "$out" > "$out.sha256"
+      - name: Publish ARM64 pilot in IranPro One
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create iranpro-beta31 IranPro-One-Beta31-arm64-v8a.apk IranPro-One-Beta31-arm64-v8a.apk.sha256 --target "$GITHUB_SHA" --latest=false --prerelease --title "IranPro One Beta 31 ARM64" --notes "IranPro Core 1.0-alpha.1 Rust connection controller: Smart Ping adjusts the cap for new bonded flows from real health/traffic samples. Go/sing-box remains the protocol/TUN data plane. Flutter pilot UI; physical device and Cloudflare validation pending. Existing signing certificate verified."
+          gh release view iranpro-beta31 --json url,assets
