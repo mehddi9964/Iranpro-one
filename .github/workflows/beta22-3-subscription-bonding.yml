@@ -1,8 +1,8 @@
-name: Beta 22.3 subscription Bonding
+name: Beta 22.4 subscription Bonding
 on:
   workflow_dispatch:
   push:
-    branches: [beta22-3-subscription-bonding]
+    branches: [beta22-4-metered-bonding]
 permissions:
   contents: read
 jobs:
@@ -58,12 +58,12 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do unzip -p "$apk" "lib/$abi/libbox.so" >/dev/null; done
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$apk"
-          cp "$apk" IranPro-One-Beta22.3-Universal.apk
-          sha256sum IranPro-One-Beta22.3-Universal.apk > IranPro-One-Beta22.3-Universal.apk.sha256
+          cp "$apk" IranPro-One-Beta22.4-Universal.apk
+          sha256sum IranPro-One-Beta22.4-Universal.apk > IranPro-One-Beta22.4-Universal.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: IranPro-One-Beta22.3-Universal
-          path: IranPro-One-Beta22.3-Universal.apk*
+          name: IranPro-One-Beta22.4-Universal
+          path: IranPro-One-Beta22.4-Universal.apk*
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/iranpro-signing.jks"
