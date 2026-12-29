@@ -220,15 +220,15 @@ public final class MainActivity extends Activity {
    Diagnostics.Session session=Diagnostics.Session.create(profiles.size(),SystemClock.elapsedRealtime());
    String config=TransportTuning.apply(Diagnostics.config(base,profiles,selected,session),pref.getInt(muxPreference(),TransportTuning.AUTO),pref.getBoolean("ecoFragment",true),currentTier(),AdaptiveNetwork.read(this));
    if("eco".equals(currentTier())&&book!=null){
-    JSONObject bondSettings=ProfileStore.loadBond(this,book.activeId());
-    if(bondSettings!=null){
-     try{
+    try{
+     JSONObject bondSettings=ProfileStore.loadBond(this,book.activeId());
+     if(BondClient.relayEnabled(bondSettings)){
       BondClient.Config autoBond=BondClient.subscription(source,profiles,selected);
       int[] pair=BondClient.subscriptionNodes(profiles,selected,autoBond);
       if(pair.length>=2){candidate=new BondClient(autoBond,pair,selected);config=candidate.routeConfig(config);}
       else toast("دو کانفیگ هم‌پورت متعلق به همین حساب پیدا نشد؛ اتصال معمول Eco");
-     }catch(Exception invalid){candidate=null;toast("اشتراک مناسب Bonding نیست؛ اتصال معمول Eco");}
-    }
+     }
+    }catch(Exception invalid){if(candidate!=null)candidate.close();candidate=null;toast("Bonding در دسترس نیست؛ اتصال عادی با خروجی پنل");}
    }
    IranVpnService.pendingTuning=tuning;IranVpnService.pendingSmart=smart;IranVpnService.pendingDiagnostics=session;IranVpnService.pendingExcluded=new HashSet<>(pref.getStringSet("excluded",Collections.emptySet()));IranVpnService.pendingBond=candidate;IranVpnService.pendingConfig=config;
    startForegroundService(new Intent(this,IranVpnService.class));updateStatus();
@@ -380,6 +380,7 @@ public final class MainActivity extends Activity {
   long start=IranVpnService.started,sec=Math.max(0,(SystemClock.elapsedRealtime()-start)/1000);
   caption.setText(up?(IranVpnService.verifiedMs>=0?"اتصال در "+fa(String.format(Locale.US,"%.1f",IranVpnService.verifiedMs/1000d))+" ثانیه":"اینترنت تأیید شد")+(start>0?"  •  "+fa(String.format(Locale.US,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60)):""):live||s.equals("error")?IranVpnService.detail:profiles.isEmpty()?"اشتراکی وارد نشده":"برای شروع اتصال را بزنید");
   BondClient b=IranVpnService.bond;if(b!=null&&live){b.refresh();caption.append("\nBonding Eco • "+(b.paired.get()>0?"دو مسیر فعال":b.fallback.get()>0?"مسیر معمول Eco":b.failures.get()>0?"آماده تلاش مجدد":"در انتظار ارتباط وب")+"\n"+bondLaneLabel(b,0)+" | "+bondLaneLabel(b,1)+"\n"+fa("تست شده: "+b.tested.get()+"/"+b.total.get())+"\n"+fa("۱ ↑ "+bytes(b.up.get(0))+" ↓ "+bytes(b.down.get(0))+"  |  ۲ ↑ "+bytes(b.up.get(1))+" ↓ "+bytes(b.down.get(1))));}
+  if(up&&b==null&&"eco".equals(currentTier()))caption.append("\nمسیر عادی • خروجی تعیین‌شده توسط پنل");
   homePing.setText(up&&IranVpnService.latencyMs>=0?fa(IranVpnService.latencyMs+" ms"):"—");
  }
  LinearLayout page(String heading){LinearLayout p=pad(content,16);add(p,t(heading,27,WHITE,true));space(p,7);View line=new View(this);line.setBackground(gradient(0xff0b1528,0xff378af8,4,0));add(p,line);line.getLayoutParams().height=dp(3);space(p,18);return p;}
@@ -427,12 +428,34 @@ public final class MainActivity extends Activity {
    add(c,t(fa(""+pair.length)+" کانفیگ هم‌پورت متعلق به همین UUID",12,MUTED,false));
   }catch(Exception e){add(c,t("لینک HTTPS هیدیفای شامل UUID و کانفیگ معتبر لازم است.",12,GOLD,false));}
   space(c,8);
-  add(c,t("نیازمند رله به‌روز در دامنه اشتراک؛ در صورت شکست اتصال دو مسیر، اتصال معمول Eco برقرار می‌شود. فقط TCP مقصد ۸۰/۴۴۳.",12,MUTED,false));space(c,8);
-  if(ready)add(c,button(saved==null?"فعال‌سازی Bonding خودکار":"ذخیره تنظیمات خودکار",true,()->{
-   if(!accountReady())return;try{ProfileStore.saveBond(this,id,Profiles.obj("auto",true));toast("برای اتصال بعدی فعال شد");go(0);}catch(Exception e){toast("ذخیره ناموفق بود");}
+  add(c,t("خروجی پنل (Psiphon، Tor یا WARP) در حالت عادی از سرور تعیین می‌شود. Bonding آزمایشی برای TCP مقصد ۸۰/۴۴۳ از رله با خروجی مستقیم استفاده می‌کند و الزاماً کشور پنل را حفظ نمی‌کند. برای حفظ خروجی پنل، Bonding را خاموش نگه دارید.",12,MUTED,false));space(c,8);
+  boolean enabled=BondClient.relayEnabled(saved);
+  add(c,t(enabled?"حالت فعال: Bonding با خروجی مستقیم رله":"حالت فعال: خروجی انتخاب‌شده در پنل",14,CONNECTED,true));space(c,8);
+  if(ready)add(c,button(enabled?"تأیید Bonding مستقیم":"فعال‌سازی Bonding مستقیم",true,()->{
+   if(!accountReady())return;try{ProfileStore.saveBond(this,id,Profiles.obj("auto",true,"allowDirectRelay",true));toast("Bonding مستقیم برای اتصال بعدی فعال شد");go(0);}catch(Exception e){toast("ذخیره ناموفق بود");}
   }));
-  if(saved!=null){space(c,6);add(c,button("خاموش کردن Bonding",false,()->{if(!accountReady())return;try{ProfileStore.saveBond(this,id,null);go(0);toast("Bonding خاموش شد");}catch(Exception e){toast("ذخیره ناموفق بود");}}));}
+  if(saved!=null){space(c,6);add(c,button("استفاده از خروجی پنل (بدون Bonding)",false,()->{if(!accountReady())return;try{ProfileStore.saveBond(this,id,null);go(0);toast("خروجی پنل برای اتصال بعدی فعال شد");}catch(Exception e){toast("ذخیره ناموفق بود");}}));}
   space(p,12);
+ }
+ void exitSettings(LinearLayout p){
+  LinearLayout c=card(p,PANEL,22);accent(c,R.drawable.link,"کشور خروجی واقعی","بررسی اختیاری از داخل VPN فعال",CYAN);space(c,8);
+  add(c,t("انتخاب کشور در پنل مدیر انجام می‌شود. نتیجه زیر فقط مسیر همین درخواست HTTPS است و ممکن است با تغییر مسیر عوض شود.",12,MUTED,false));space(c,8);
+  TextView result=t("هنوز بررسی نشده",14,WHITE,true);add(c,result);space(c,8);
+  add(c,button("بررسی کشور خروجی",false,()->{
+   if(!"connected".equals(IranVpnService.state)){toast("ابتدا VPN را متصل کنید");return;}
+   final Diagnostics.Session session=IranVpnService.diagnostics;
+   if(session==null){toast("ابتدا VPN را متصل کنید");return;}
+   if("در حال بررسی…".contentEquals(result.getText()))return;
+   result.setText("در حال بررسی…");result.setTag(session);
+   tests.execute(()->{
+    String code=null;try{code=ExitCountry.probe(this);}catch(Exception ignored){}
+    final String detected=code;
+    ui.post(()->{if(destroyed||result.getTag()!=session)return;
+     if(!"connected".equals(IranVpnService.state)||IranVpnService.diagnostics!=session){result.setText("اتصال تغییر کرد؛ دوباره بررسی کنید");return;}
+     result.setText(detected==null?"کشور قابل تشخیص نیست؛ دوباره امتحان کنید":new Locale("",""+detected).getDisplayCountry(new Locale("fa"))+" ("+detected+")");
+    });
+   });
+  }));space(p,12);
  }
  void settingsPage(){
   LinearLayout p=page("تنظیمات اتصال");SharedPreferences pref=getPreferences(0);
@@ -455,7 +478,7 @@ public final class MainActivity extends Activity {
   add(tuning,t("فعال‌سازی دستی فقط وقتی مناسب است که سرور از sing-box MUX پشتیبانی کند.",12,MUTED,false));
   CheckBox fragment=new CheckBox(this);fragment.setText("فرگمنت خودکار TLS برای Eco");fragment.setTextColor(WHITE);fragment.setMinHeight(dp(48));fragment.setChecked(pref.getBoolean("ecoFragment",true));add(tuning,fragment);
   add(tuning,t("برای اشتراک Eco و TLS سازگار؛ تغییرات در اتصال بعدی اعمال می‌شوند.",12,MUTED,false));
-  space(p,12);bondSettings(p);LinearLayout routing=card(p,PANEL,22);accent(routing,R.drawable.link,"قوانین مسیریابی","فقط با انتخاب خودتان تغییر می‌کنند.",MINT);space(routing,8);
+  space(p,12);bondSettings(p);exitSettings(p);LinearLayout routing=card(p,PANEL,22);accent(routing,R.drawable.link,"قوانین مسیریابی","فقط با انتخاب خودتان تغییر می‌کنند.",MINT);space(routing,8);
   CheckBox local=new CheckBox(this);local.setText("دسترسی مستقیم به شبکه محلی");local.setTextColor(WHITE);local.setMinHeight(dp(48));local.setChecked(pref.getBoolean("lan",false));add(routing,local);
   add(routing,t("مقصدهای خصوصی مثل مودم و چاپگر خارج از تونل می‌روند.",13,MUTED,false));
   CheckBox region=new CheckBox(this);region.setText("ارسال مستقیم دامنه‌های .ir");region.setTextColor(WHITE);region.setMinHeight(dp(48));region.setChecked(pref.getBoolean("iran",false));add(routing,region);
@@ -476,7 +499,7 @@ public final class MainActivity extends Activity {
    .setNegativeButton("انصراف",null).setNeutralButton("همه داخل VPN",(d,w)->pref.edit().remove("excluded").apply())
    .setPositiveButton("ذخیره",(d,w)->{pref.edit().putStringSet("excluded",chosen).apply();toast("برای اتصال بعدی ذخیره شد؛ برنامه‌های انتخابی مستقیم هستند");}).show();
  }
- void privacy(){new AlertDialog.Builder(this).setTitle("حریم خصوصی").setMessage("اشتراک روی دستگاه رمزگذاری می‌شود. در حالت خودکار، هسته برای انتخاب سرور به www.gstatic.com درخواست می‌فرستد. بررسی اینترنت و تست پینگ از همین نشانی استفاده می‌کند. تست سرعت اختیاری حدود ۵ مگابایت به speed.cloudflare.com منتقل می‌کند و از کانفیگ انتخاب‌شده عبور می‌کند. رسید فقط پس از انتخاب و ثبت شما برای پنل فروش ارسال می‌شود.").setPositiveButton("بستن",null).show();}
+ void privacy(){new AlertDialog.Builder(this).setTitle("حریم خصوصی").setMessage("اشتراک روی دستگاه رمزگذاری می‌شود. در حالت خودکار، هسته برای انتخاب سرور به www.gstatic.com درخواست می‌فرستد. بررسی اینترنت و تست پینگ از همین نشانی استفاده می‌کند. بررسی اختیاری کشور خروجی یک درخواست از داخل VPN به www.cloudflare.com ارسال می‌کند. تست سرعت اختیاری حدود ۵ مگابایت به speed.cloudflare.com منتقل می‌کند و از کانفیگ انتخاب‌شده عبور می‌کند. رسید فقط پس از انتخاب و ثبت شما برای پنل فروش ارسال می‌شود.").setPositiveButton("بستن",null).show();}
  void account(){
   LinearLayout p=page("حساب‌های من");LinearLayout c=card(p,PANEL,20);accent(c,R.drawable.user,"مدیریت اشتراک‌ها","هر حساب، کانفیگ و مصرف مستقل دارد.",CYAN);space(c,10);add(c,button("افزودن اشتراک جدید",true,this::importDialog));space(p,12);
   if(book==null||book.accounts().length()==0){add(p,t("هنوز حساب ذخیره‌شده‌ای وجود ندارد.",14,MUTED,false));}

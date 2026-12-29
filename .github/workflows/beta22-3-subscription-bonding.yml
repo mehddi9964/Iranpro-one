@@ -1,10 +1,10 @@
-name: Beta 22.4 subscription Bonding
+name: Beta 22.5 panel egress compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [beta22-4-metered-bonding]
+    branches: [beta22-5-panel-outbounds]
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,7 +40,7 @@ jobs:
           go run ./cmd/internal/build_libbox -target android
           mkdir -p "$GITHUB_WORKSPACE/app/libs"
           cp libbox.aar "$GITHUB_WORKSPACE/app/libs/"
-      - name: Configure stable signing if available
+      - name: Require stable signing
         env:
           KEYSTORE_B64: ${{ secrets.IRANPRO_KEYSTORE_B64 }}
           STORE_PASSWORD: ${{ secrets.IRANPRO_STORE_PASSWORD }}
@@ -56,7 +56,7 @@ jobs:
             echo "IRANPRO_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "IRANPRO_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
           else
-            echo "::warning::Stable signing secret missing; APK may not update installed version"
+            echo "::error::Stable signing secret missing; refusing incompatible APK"; exit 1
           fi
       - name: Test and assemble
         run: gradle :app:testDebugUnitTest :app:assembleDebug
@@ -65,12 +65,18 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do unzip -p "$apk" "lib/$abi/libbox.so" >/dev/null; done
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$apk"
-          cp "$apk" IranPro-One-Beta22.4-Universal.apk
-          sha256sum IranPro-One-Beta22.4-Universal.apk > IranPro-One-Beta22.4-Universal.apk.sha256
+          cp "$apk" IranPro-One-Beta22.5-Universal.apk
+          sha256sum IranPro-One-Beta22.5-Universal.apk > IranPro-One-Beta22.5-Universal.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: IranPro-One-Beta22.4-Universal
-          path: IranPro-One-Beta22.4-Universal.apk*
+          name: IranPro-One-Beta22.5-Universal
+          path: IranPro-One-Beta22.5-Universal.apk*
+      - name: Publish tested Beta 22.5
+        if: github.ref == 'refs/heads/beta22-5-panel-outbounds'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0-beta.22.5 IranPro-One-Beta22.5-Universal.apk IranPro-One-Beta22.5-Universal.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "IranPro One Beta 22.5" --notes "Panel-selected egress by default; opt-in direct metered Bonding and optional VPN-bound country check. Stable signing required. Device and live server verification still needed."
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/iranpro-signing.jks"

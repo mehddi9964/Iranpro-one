@@ -18,6 +18,11 @@ final class BondClient implements Closeable {
   static Config from(JSONObject o){return new Config(o.optString("host"),"wss".equals(o.optString("transport"))?o.optInt("port",443):443,o.optString("token"));}
   JSONObject json()throws Exception{return Profiles.obj("host",host,"port",port,"token",token,"transport","wss");}
  }
+ /** Old auto-only preferences remain stored but require explicit relay opt-in.
+  * The metered relay has direct server egress, not the panel's selected outbound. */
+ static boolean relayEnabled(JSONObject settings){
+  return settings!=null&&settings.optBoolean("auto",false)&&settings.optBoolean("allowDirectRelay",false);
+ }
  static int[] nodes(ArrayList<Profiles.Profile> profiles,int selected){
   if(profiles.isEmpty())return null;
   ArrayList<Integer> indices=new ArrayList<>();Set<String> seen=new HashSet<>();

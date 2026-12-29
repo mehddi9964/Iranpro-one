@@ -11,6 +11,19 @@ import org.json.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34)
 public class BondTest {
+ @Test public void panelEgressIsSafeDefault()throws Exception{
+  assertFalse(BondClient.relayEnabled(null));
+  assertFalse(BondClient.relayEnabled(Profiles.obj("auto",true)));
+  assertFalse(BondClient.relayEnabled(Profiles.obj("auto",false,"allowDirectRelay",true)));
+  assertTrue(BondClient.relayEnabled(Profiles.obj("auto",true,"allowDirectRelay",true)));
+ }
+ @Test public void exitCountryTrace(){
+  assertEquals("DE",ExitCountry.parse("ip=203.0.113.1\nloc=DE\ncolo=FRA\n"));
+  assertEquals("US",ExitCountry.parse("loc=US\r\n"));
+  assertNull(ExitCountry.parse("colo=FRA\n"));
+  assertNull(ExitCountry.parse("loc=DE\nloc=US\n"));
+  assertNull(ExitCountry.parse("loc=XX\n"));
+ }
  @Test public void subscriptionAutoSettings()throws Exception{
   String own="12345678-1234-4234-8234-123456789abc",other="12345678-1234-4234-8234-123456789abd";
   ArrayList<Profiles.Profile> p=Profiles.parseAll("vless://"+own+"@one.example:8443#One\ntrojan://"+own+"@two.example:8443#Two\nvless://"+own+"@three.example:443#Three\nvless://"+other+"@four.example:8443#Other\nvless://"+other+"@five.example:8443#Other2");
