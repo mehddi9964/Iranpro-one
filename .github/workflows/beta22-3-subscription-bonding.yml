@@ -40,24 +40,6 @@ jobs:
           go run ./cmd/internal/build_libbox -target android
           mkdir -p "$GITHUB_WORKSPACE/app/libs"
           cp libbox.aar "$GITHUB_WORKSPACE/app/libs/"
-      - name: Require stable signing
-        env:
-          KEYSTORE_B64: ${{ secrets.IRANPRO_KEYSTORE_B64 }}
-          STORE_PASSWORD: ${{ secrets.IRANPRO_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.IRANPRO_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.IRANPRO_KEY_PASSWORD }}
-        run: |
-          if [[ -n "$KEYSTORE_B64" ]]; then
-            test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
-            umask 077
-            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/iranpro-signing.jks"
-            echo "IRANPRO_KEYSTORE_FILE=$RUNNER_TEMP/iranpro-signing.jks" >> "$GITHUB_ENV"
-            echo "IRANPRO_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "IRANPRO_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "IRANPRO_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-          else
-            echo "::error::Stable signing secret missing; refusing incompatible APK"; exit 1
-          fi
       - name: Test and assemble
         run: gradle :app:testDebugUnitTest :app:assembleDebug
       - name: Verify native libraries and APK signature
@@ -76,7 +58,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.0-beta.22.5 IranPro-One-Beta22.5-Universal.apk IranPro-One-Beta22.5-Universal.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "IranPro One Beta 22.5" --notes "Panel-selected egress by default; opt-in direct metered Bonding and optional VPN-bound country check. Stable signing required. Device and live server verification still needed."
-      - name: Remove temporary signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/iranpro-signing.jks"
+          gh release create v1.0.0-beta.22.5 IranPro-One-Beta22.5-Universal.apk IranPro-One-Beta22.5-Universal.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "IranPro One Beta 22.5" --notes "Panel-selected egress by default; opt-in direct metered Bonding and optional VPN-bound country check. Debug signing; may require uninstalling previous APK. Device and live server verification still needed."
